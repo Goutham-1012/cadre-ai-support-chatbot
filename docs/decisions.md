@@ -1,0 +1,285 @@
+# Architecture Decision Records
+
+Significant architectural decisions only. Day-to-day work belongs in
+`engineering-log.md`.
+
+---
+
+## ADR-001 — Use OpenRouter for model access
+
+### Context
+The chatbot needs a model. Cadre supplied an **OpenRouter API key only** — no
+direct Anthropic API credential.
+
+### Options
+1. OpenRouter (OpenAI-compatible gateway)
+2. Direct Anthropic API via `@anthropic-ai/sdk`
+3. A different provider entirely
+
+### Decision
+OpenRouter, base URL `https://openrouter.ai/api/v1`, routing to Anthropic models.
+
+### Why
+- It is the credential Cadre actually provided.
+- OpenRouter is listed in the brief among Cadre's own model-access partners, so
+  it matches how they work rather than fighting it.
+- Integrating through OpenRouter directly means **one** path to the models.
+  Adding a provider SDK alongside it would be a second path to the same place,
+  with more surface to configure and reason about, for no gain here.
+
+### Trade-offs
+An OpenAI-compatible surface rather than a first-party SDK, so provider-specific
+request features are available only where OpenRouter exposes them. One
+additional network hop.
+
+**Framing note:** this is a deliberate integration choice, not an impossibility.
+OpenRouter supports Anthropic-style integration and documents migration paths
+from SDK-based applications; using it directly is simply the smaller, more
+defensible design given the credential we hold.
+
+### Future production approach
+If a direct Anthropic key became available, the client wrapper in
+`lib/openrouter.ts` is the only file that would change.
+
+---
+
+## ADR-002 — Default to Claude Sonnet 5 over Opus 5
+
+### Context
+Both are available via OpenRouter with 1M context. The assessment budget is
+**$5 total**.
+
+### Options
+1. `anthropic/claude-sonnet-5` — $2 / $10 per 1M
+2. `anthropic/claude-opus-5` — $5 / $25 per 1M
+
+### Decision
+Sonnet 5 as default, read from `OPENROUTER_MODEL`.
+
+### Why
+- The workload is grounded retrieval and disciplined refusal over a small
+  curated corpus — not deep multi-step reasoning where Opus separates.
+- Opus 5's input rate alone equals the entire budget per million tokens.
+- Capability matched to task is a stronger position under questioning than
+  defaulting to the largest available model.
+
+### Trade-offs
+Possibly lower quality on genuinely hard multi-turn reasoning. Not yet measured
+— this decision is **reasoned, not evidenced**, and should be described that way
+until the head-to-head exists.
+
+### Future production approach
+Run 5–10 hard questions against both, record in `docs/evaluation.md`. Because
+the slug is env-driven, switching tiers is a deployment change, not a code
+change.
+
+### Superseded
+Reverses the initial Opus 5 default, made before the budget constraint surfaced.
+
+---
+
+## ADR-003 — Curated static knowledge instead of vector RAG
+
+### Context
+The chatbot needs reliable answers about a small, bounded domain: one
+consultancy's services, industries, offerings, and process.
+
+### Options
+1. Curated static knowledge, source-attributed
+2. Vector database + embeddings
+3. Live website retrieval at request time
+
+### Decision
+Option 1 — manually curated content from official sources, each entry carrying
+the URL or brief reference it came from.
+
+### Why
+- The corpus is a handful of pages from a single site. It fits in a prompt.
+- **Verifiability is the product's thesis.** A curated set can be audited fact
+  by fact against its source; a retrieval pipeline adds a second place answers
+  can silently go wrong.
+- Lower latency, no embedding pipeline, no second service to deploy or keep
+  alive within a 4–6 hour budget.
+- Option 3 makes answers non-deterministic and breaks silently when the site
+  changes.
+
+### Trade-offs
+Knowledge does not stay synchronized with the live site. Updating it requires a
+redeploy.
+
+### Future production approach
+A content ingestion pipeline with versioning and human review — or retrieval, if
+the corpus grows past what a prompt prefix can hold.
+
+---
+
+## ADR-004 — Trusted sources are the brief plus official cadreai.com only
+
+### Context
+The brief names six scenarios but supplies source material for two. The bot must
+answer usefully without inventing facts about a real business.
+
+### Options
+1. Take-home brief only
+2. Brief + official cadreai.com pages
+3. Brief + site + general knowledge / inference about consultancies
+
+### Decision
+Option 2, with a hard requirement that **every stored fact carries its source**.
+
+### Why
+- Option 1 under-delivers: the brief explicitly says the scenarios are a
+  starting point, that the candidate decides what the bot knows, and that
+  internet use is allowed.
+- Option 3 is how a support bot invents a price or a compliance claim. Excluded
+  outright.
+- Source attribution turns "grounded" from a claim into something checkable.
+
+### Verified during this decision
+`gocadre.ai` 308-redirects to `cadreai.com` — **cadreai.com is canonical**. The
+AI Maturity Index is documented on `/contact` as an eight-pillar framework with
+a grade per area. A "Talk to an AI Strategist" path exists.
+
+**Service pricing was not found in the official sources reviewed as of
+2026-08-10** — treat it as unsupported and escalate. Deliberately *not* phrased
+as "published nowhere": proving absence across a whole site is not something a
+handful of page reads establishes, and the weaker claim is the honest one.
+
+This is also a concrete argument for curated claim objects over page dumps. The
+strategy page carries a **$30/month figure for company AI-platform licences**.
+That is not Cadre service pricing — but dumped into a prompt as raw page text,
+it is exactly what a model would surface when asked "what do you charge?"
+
+### Trade-offs
+Manual curation is labour, and the result drifts from the live site over time.
+Two topics (the portal, and the LLM-selection / data-security approach) remain
+unverified at decision time and behave as unknowns until Phase 1 reads them.
+
+### Superseded
+Reverses the initial brief-only sourcing rule.
+
+---
+
+## ADR-005 — Prompt caching is an optimization, not a requirement
+
+### Context
+OpenRouter passes Anthropic prompt caching through. The initial plan made
+caching near-architectural and asserted a cache hit as a verification pass
+condition.
+
+### Options
+1. Treat caching as a required success criterion
+2. Order the prompt for caching, instrument it, but require nothing
+3. Defer caching; keep only the prompt ordering, which is free
+
+### Decision
+Option 3 — **caching is deferred.** Stable-prefix-first assembly stays, because
+that ordering costs nothing and is correct regardless.
+
+### Why
+- **It is not in the rubric.** Cadre scores architecture, scope, code quality,
+  Claude Code proficiency, and communication. A side optimization that earns no
+  marks but invites a question I could answer wrongly is negative expected value.
+- **Minimum cacheable prefix varies by model and is not reliably documented for
+  the model we're using.** A curated corpus this small may not qualify at all.
+- **Telemetry field names differ by surface.** OpenRouter's Chat Completions API
+  is OpenAI-shaped; assuming Anthropic-native usage fields would be wrong. Not
+  worth being confidently incorrect about in a code deep-dive.
+- Option 2 still meant carrying documented specifics I had not verified on the
+  path actually in use.
+
+### Trade-offs
+No cost saving on repeated turns. At demo scale and a $5 budget, immaterial.
+
+### Future production approach
+If the final prompt grows large enough to justify it, implement then — and
+verify both the minimum prefix and the usage field names against OpenRouter's
+current documentation at that time rather than carrying assumptions forward.
+
+### Superseded
+Reverses twice. First the "verify `cache_read_input_tokens` > 0" pass condition;
+then the intermediate instrument-but-don't-require position, which still
+embedded an unverified 1,024-token figure and Anthropic-native field names.
+
+---
+
+## ADR-006 — Enforce grounding in code, not in the prompt
+
+### Context
+The product's thesis is that every answer traces to a source. A system prompt
+saying "only use these facts" is an instruction the model may or may not follow —
+it is not a guarantee, and nothing detects a violation.
+
+### Options
+1. Prompt instruction only — "answer only from the provided knowledge"
+2. Prompt instruction plus post-hoc human spot-checking
+3. Structured response with source IDs, validated server-side
+
+### Decision
+Option 3. Each knowledge entry carries a stable `id`. The model returns:
+
+```ts
+{ answer: string,
+  disposition: "answered" | "escalate",
+  sourceIds: string[] }
+```
+
+The server validates every returned `sourceId` against the knowledge base before
+the response is delivered. An id that doesn't exist means a fabricated citation.
+`disposition: "answered"` with empty `sourceIds` is equally invalid.
+
+### Why
+- It converts "every answer is grounded" from a claim into a checkable property.
+- Fabricated citations are the specific failure mode that matters here, and this
+  catches them mechanically rather than relying on someone noticing.
+- It makes `escalate` an explicit, observable state rather than an inferred one —
+  which the UI can then present as a deliberate product state.
+- Option 2 doesn't scale past the demo and catches nothing at runtime.
+
+### Trade-offs
+Requires structured-output support through OpenRouter for the chosen model —
+**to be verified against current documentation at implementation time, not
+assumed.** Adds a validation layer and a failure path to design (what the user
+sees when validation fails). Costs some output tokens on every turn.
+
+### Future production approach
+Log validation failures — the rate of fabricated citations is a directly useful
+quality signal, and would drive both prompt and knowledge-base changes.
+
+---
+
+## ADR-007 — Private GitHub repo with Vercel Git integration from Phase 0
+
+### Context
+Two deliverables must exist by submission: a public deployed URL and a GitHub
+repo to share. The build window is 4–6 hours.
+
+### Options
+1. Local commits throughout, deploy via Vercel CLI, push full history at the end
+2. Public GitHub repo from Phase 0 with Vercel Git integration
+3. **Private** GitHub repo from Phase 0 with Vercel Git integration
+
+### Decision
+Option 3.
+
+### Why
+- **Auto-deploy is webhook-driven and needs a connected repo.** Option 1 has no
+  webhook, so deploys stay manual — or mean writing and maintaining deploy
+  automation during the build, which is time spent on plumbing rather than on
+  the escalation boundary.
+- **Option 1 concentrates risk at the deadline.** Repo creation, auth, and the
+  first push all happen when there is least time to fix them. Both deliverables
+  existing from hour one removes that entirely.
+- **Private answers the only real objection to option 2** — that commits are
+  visible while the work is still rough. Made public, or the interviewer added
+  as a collaborator, at submission. The brief asks for a repo "you will share
+  with us"; either satisfies it.
+- The brief explicitly recommends deploying early, precisely because deployment
+  problems are real and are themselves graded.
+
+### Trade-offs
+An extra step at submission to open access. Deploy previews are generated for
+every push, which is noise if unused.
+
+### Future production approach
+Branch protection and PR-based deploys — unnecessary for a solo 4–6 hour build.

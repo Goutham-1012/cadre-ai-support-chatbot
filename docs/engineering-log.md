@@ -1,0 +1,178 @@
+# Engineering Log
+
+Chronological record of the build. Written as work happens, not reconstructed
+afterward. Reversals and mistakes stay in — they are the most useful entries.
+
+---
+
+## 2026-08-10 — Project planning and knowledge strategy
+
+### Goal
+Define the MVP, the knowledge strategy, and the model choice before writing any
+application code.
+
+### What I did
+- Read the take-home brief and extracted the evaluation rubric and deliverables.
+- Chose the stack: Next.js + Vercel, TypeScript, no database.
+- Established that Cadre supplied an **OpenRouter key only** — no direct
+  Anthropic API access — which rules out the Anthropic SDK entirely.
+  > **Corrected later the same day:** "rules out entirely" is false. OpenRouter
+  > supports Anthropic-style integration. Not using a provider SDK is a
+  > deliberate choice, not a constraint — see ADR-001.
+- Verified available model slugs and pricing against OpenRouter's
+  `/api/v1/models` rather than assuming them.
+- Wrote CLAUDE.md and plan.md.
+- Then **reversed three decisions** on review (below).
+
+### Why
+The brief weights Claude Code proficiency at 30% and scope management at 20%.
+Planning artifacts are graded deliverables in their own right, and the brief
+explicitly recommends writing them before coding.
+
+### Reversals during this session
+
+**1. Knowledge sourcing: brief-only → brief + official cadreai.com**
+
+The first draft treated the take-home PDF as the sole trusted source. That left
+four of the six named scenarios with no answer, which read as rigour but was
+actually under-delivery — the brief says the scenarios are a starting point,
+that the candidate decides what the bot knows, and that internet use is allowed.
+
+Verified before changing: `gocadre.ai` 308-redirects to `cadreai.com`
+(cadreai.com is canonical), and `/contact` does document the AI Maturity Index
+as an "eight-pillar framework for AI transformation" with a grade per area, plus
+a "Talk to an AI Strategist" path. Pricing appears nowhere on the site.
+> **Corrected later the same day:** This was too absolute. The supported
+> statement is: "No Cadre service pricing was found in the official sources
+> reviewed as of 2026-08-10." See ADR-004.
+
+Net effect: unknowns dropped from four to one confirmed (pricing) plus two still
+unverified (portal, LLM-selection/data-security), which Phase 1 must resolve by
+reading rather than assuming.
+
+**2. Model default: Opus 5 → Sonnet 5**
+
+Opus 5 was the initial default on capability grounds. That was wrong once the
+constraint surfaced: the assessment budget is **$5 total**, and Opus 5 costs
+$5/$25 per million against Sonnet 5's $2/$10. The workload is grounded retrieval
+and refusal over a small corpus — not reasoning-limited. Capability matched to
+task is also the better answer under questioning than "I picked the strongest."
+
+**3. Prompt caching: load-bearing → optional optimization**
+
+The first draft made caching near-architectural and set
+`cache_read_input_tokens > 0` as a Phase 5 pass condition. That was
+over-engineering: the corpus may fall below the minimum cacheable prefix, in
+which case nothing caches and nothing is wrong. Demoted to
+instrumented-and-observable. The stable-prefix ordering stays, because it is
+free and correct regardless.
+> **Corrected later the same day:** this entry originally cited a specific
+> 1,024-token minimum for Sonnet 5. That figure is Anthropic's documented
+> minimum, but OpenRouter — the path actually in use — doesn't publish one for
+> Sonnet 5, so it should not have been stated as applicable. Caching was
+> subsequently deferred outright (ADR-005).
+
+### Alternatives considered
+- Start with the chatbot UI immediately — rejected; scope and grounding
+  decisions are the graded parts, and UI is the easiest thing to cut later.
+- Build vector RAG up front — rejected; see ADR-003.
+- Scaffold all five subagents and the custom command now — rejected. Artifacts
+  created before there is a problem for them to solve read as rubric-shopping,
+  and the honest answer to "what did this solve?" would be "nothing yet."
+
+### Decision
+Small grounded MVP, source-attributed static knowledge, deferred infrastructure,
+Claude Code artifacts introduced per phase as they earn their place.
+
+### Trade-off
+Less functionality on day one. Lower implementation risk, more time for
+verification, and a commit history that shows reasoning rather than assertion.
+
+### Verification
+- Scope checked against all six brief scenarios.
+- Model slugs and pricing confirmed against the live OpenRouter models endpoint.
+- Canonical domain and AI Maturity Index content confirmed against cadreai.com.
+- Prompt-caching passthrough and pricing multipliers confirmed against
+  OpenRouter's caching documentation.
+
+### Outstanding risks
+- Portal and LLM-selection/data-security content still unverified — Phase 1.
+- $5 budget is tight; Phase 5 adversarial testing is the token-hungry phase.
+
+### Related commit
+_(pending — initial commit not yet made)_
+
+---
+
+## 2026-08-10 — Review pass: six corrections before first commit
+
+### Goal
+Review the planning documents for over-claimed precision before anything gets
+committed and starts being treated as settled.
+
+### What I did
+Six corrections, five of them the same class of error — **asserting specifics
+more confidently than the evidence supported.**
+
+**1. Pricing: "published nowhere" → scope- and date-bounded.** I verified only
+`/contact`, then wrote a claim about the entire site. Proving absence needs more
+than a few page reads. Now: "not found in the official sources reviewed as of
+2026-08-10." This also surfaced a concrete leak risk — the strategy page carries
+a $30/month figure for company AI-platform licences, which a raw page dump would
+happily return as an answer to "what do you charge?" Direct argument for curated
+claim objects over page text.
+
+**2. Removed the Sonnet 5 1,024-token cache minimum.** The figure came from
+Anthropic's own documented minimums, so it was not invented — but OpenRouter's
+caching page doesn't list Sonnet 5 at all, so I had cited a number I hadn't
+verified *on the path actually in use*. Wrong kind of confidence.
+
+**3. Removed Anthropic-native cache telemetry field names.**
+`cache_creation_input_tokens` / `cache_read_input_tokens` are Anthropic API
+fields. OpenRouter's Chat Completions surface is OpenAI-shaped, so those names
+would likely be wrong. Removed rather than guessed at.
+
+**4. Reframed the Anthropic SDK decision.** "No direct credential, which rules
+out the SDK entirely" was too absolute — OpenRouter supports Anthropic-style
+integration and documents migration paths. The decision is unchanged; the
+framing is now an integration choice rather than an impossibility. Also the
+stronger answer under questioning: a choice defends itself, an impossibility
+claim invites correction.
+
+**5. Trimmed CLAUDE.md.** It had grown to ~228 lines carrying historical
+narrative. CLAUDE.md loads as context every session, so history belongs in
+`decisions.md` and `engineering-log.md`. Self-undermining otherwise: bloating
+the always-loaded file is poor context management, in the dimension weighted
+highest.
+
+**6. Added a real grounding mechanism (ADR-006).** Previously grounding rested
+on the prompt saying "use only these facts." Now knowledge entries carry stable
+`id`s, the model returns `{answer, disposition, sourceIds}`, and the server
+validates each id against the knowledge base. A fabricated citation gets caught
+rather than delivered.
+
+### Also decided
+Deployment sequence (ADR-007): private GitHub repo with Vercel Git integration
+from Phase 0. Auto-deploy needs a connected repo; private keeps the history
+unseen until submission. Both deliverables live from hour one.
+
+### The pattern worth noting
+Caching produced two of the six errors. It was never in the rubric — it was a
+side optimization that pulled documentation weight and then generated wrong
+specifics. Deferring it entirely (ADR-005) removed both errors and the section.
+Optional complexity has a documentation cost and an accuracy cost, not just an
+implementation cost.
+
+### Verification
+Canonical domain, AI Maturity Index content, model slugs and pricing all
+confirmed against live sources earlier in the session and unchanged. The removed
+claims were removed rather than re-verified, since the features they described
+are now deferred.
+
+### Outstanding risks
+- Portal and LLM-selection/data-security content still unread — Phase 1.
+- Structured-output support through OpenRouter unverified — Phase 2 confirms
+  before building on it.
+
+### Related commit
+_(pending — initial commit not yet made)_
