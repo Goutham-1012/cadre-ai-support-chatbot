@@ -38,9 +38,17 @@ you charge?"
 Deploy before building. Deployment problems are graded on how they're handled;
 discovering them at hour five is the failure mode to avoid.
 
-- [ ] `create-next-app` — TypeScript, App Router, Tailwind
-- [ ] Commit `.env.example` with placeholder values only
-- [ ] Create a **private** GitHub repo, push `main`
+- [ ] Create an **empty** private GitHub repo — no README, `.gitignore`, or
+      licence; those would conflict with the existing history. Push `main`.
+- [ ] Scaffold Next.js **in a temporary directory outside the repo**, then move
+      the generated files in. `create-next-app` refuses a non-empty destination,
+      and `Go_Cadre_Assessment` fails npm's package-name validation (uppercase,
+      underscores) as a target. Use `--disable-git` — the repo already exists —
+      and `--no-agents-md`, since CLAUDE.md is the deliberate agent-instruction
+      file and a generic second one would only compete with it.
+- [ ] `.env.example` with placeholder values only
+- [ ] `npm install`, then `npm run build` and `npm run lint` clean
+- [ ] Review the generated files before accepting them
 - [ ] Connect Vercel's Git integration; set `OPENROUTER_API_KEY` +
       `OPENROUTER_MODEL` as Vercel environment variables
 - [ ] Deploy the untouched starter page, confirm the public URL loads

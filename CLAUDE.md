@@ -183,6 +183,9 @@ something broke.
   reversed decisions, broken deploys — logged when they happen.
 - **Commits: one or two lines, no co-author trailer.** Proposed for approval,
   never made unprompted.
+- **Run `git diff --cached` before every commit and account for what's in it.**
+  Not a glance — an explanation of each change entering the history. This is the
+  guard against committing a secret or accepting generated files unread.
 - **Deploy early, keep it deployed.**
 - **Read and verify generated code before accepting it** — especially streaming
   logic and error paths, which look correct far more often than they are.
