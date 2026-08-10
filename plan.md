@@ -33,25 +33,34 @@ you charge?"
 
 ---
 
-## Phase 0 — Foundation *(~30 min)*
+## Phase 0 — Foundation ✅ **COMPLETE**
 
 Deploy before building. Deployment problems are graded on how they're handled;
 discovering them at hour five is the failure mode to avoid.
 
-- [ ] Create an **empty** private GitHub repo — no README, `.gitignore`, or
+- [x] Create an **empty** private GitHub repo — no README, `.gitignore`, or
       licence; those would conflict with the existing history. Push `main`.
-- [ ] Scaffold Next.js **in a temporary directory outside the repo**, then move
+- [x] Scaffold Next.js **in a temporary directory outside the repo**, then move
       the generated files in. `create-next-app` refuses a non-empty destination,
       and `Go_Cadre_Assessment` fails npm's package-name validation (uppercase,
       underscores) as a target. Use `--disable-git` — the repo already exists —
       and `--no-agents-md`, since CLAUDE.md is the deliberate agent-instruction
       file and a generic second one would only compete with it.
-- [ ] `.env.example` with placeholder values only
-- [ ] `npm install`, then `npm run build` and `npm run lint` clean
-- [ ] Review the generated files before accepting them
-- [ ] Connect Vercel's Git integration; set `OPENROUTER_API_KEY` +
+- [x] `.env.example` with placeholder values only
+- [x] `npm install`, then `npm run build` and `npm run lint` clean
+- [x] Review the generated files before accepting them
+- [x] Connect Vercel's Git integration; set `OPENROUTER_API_KEY` +
       `OPENROUTER_MODEL` as Vercel environment variables
-- [ ] Deploy the untouched starter page, confirm the public URL loads
+- [x] Deploy the untouched starter page, confirm the public URL loads
+
+**Live:** https://cadre-ai-support-chatbot.vercel.app — verified in an incognito
+window and by independent fetch; no Vercel authentication wall.
+
+**Not established by this phase:** that `OPENROUTER_API_KEY` is valid. Nothing
+reads it until Phase 3.
+
+**Phase 0 lives on `main`.** All substantive work from here happens on
+`feature/mvp-chatbot`, merged back via PR after Phase 5.
 
 **Why private + GitHub integration:** auto-deploy is webhook-driven, so it needs
 a connected repo — the CLI route would mean writing and maintaining deploy

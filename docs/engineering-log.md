@@ -258,4 +258,61 @@ itself as wrong.
 - `feature/mvp-chatbot` is created only after that baseline is confirmed.
 
 ### Related commit
-`(this commit)` — scaffold Next.js application and verify production build
+`0433c68` — scaffold Next.js application and verify production build
+
+---
+
+## 2026-08-10 — Phase 0 complete: production deployment verified
+
+### Goal
+Prove the full pipeline — commit → GitHub → Vercel → public URL — before any
+application code exists, so deployment problems surface now rather than at hour
+five.
+
+### What I did
+- Imported `Goutham-1012/cadre-ai-support-chatbot` into Vercel; framework
+  auto-detected as Next.js, all build settings left at defaults.
+- Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` as Vercel environment
+  variables across Production, Preview, and Development, so the feature branch
+  inherits them. Neither value exists in the repository.
+- Deployed from `main`.
+
+### Verification
+Production URL: **https://cadre-ai-support-chatbot.vercel.app**
+
+- Loaded in an incognito window — no Vercel authentication wall.
+- Independently fetched from outside any authenticated session: serves the
+  default `create-next-app` page ("Create Next App", "To get started, edit the
+  `page.tsx` file"), no login form, no auth redirect.
+
+The incognito check was the one that mattered. A normal browser window can load
+a protected deployment because the Vercel session is already authenticated,
+which would hide a Deployment Protection setting that makes the URL non-public.
+Cadre requires a *publicly accessible* URL, so verifying while signed in would
+have proved nothing.
+
+### What this does and does not establish
+**Established:** the repository builds on Vercel's infrastructure, the
+production branch deploys, and the resulting URL is publicly reachable.
+
+**Not established:** that `OPENROUTER_API_KEY` is valid. Nothing reads it until
+Phase 3. A successful build and a rendered page say nothing about the
+credential — the first real signal is the first API call.
+
+### Trade-off
+Phase 0 lives on `main` rather than on the feature branch. Vercel deploys
+production from the configured production branch, so scaffolding on a branch
+would have left the production URL empty until merge, with preview URLs subject
+to Deployment Protection. One boilerplate commit on `main` buys a live,
+unambiguous deliverable from hour one. All substantive work happens on
+`feature/mvp-chatbot` from here.
+
+### Phase 0 status
+**Complete.** Deployable baseline live and verified.
+
+### Next
+Create `feature/mvp-chatbot`, then the first custom subagent
+(`ai-grounding-engineer`), then Phase 1 knowledge curation.
+
+### Related commit
+`(this commit)` — document verified production deployment, phase 0 complete
