@@ -315,4 +315,128 @@ Create `feature/mvp-chatbot`, then the first custom subagent
 (`ai-grounding-engineer`), then Phase 1 knowledge curation.
 
 ### Related commit
-`(this commit)` — document verified production deployment, phase 0 complete
+`b6732f6` — document verified production deployment, phase 0 complete
+
+---
+
+## 2026-08-10 — Phase 1: knowledge curation via first custom subagent
+
+### Goal
+Build the source-attributed knowledge layer, and resolve the two topics standing
+in CLAUDE.md as "reported present, not yet read."
+
+### How
+First use of `ai-grounding-engineer` (`e00a5f2`), in two passes — an initial
+curation and one correction pass, the second resuming the same agent so it kept
+the pages it had already read rather than re-fetching them.
+
+Result: **35 claims, 7 unknowns** across
+`lib/knowledge/{types,claims,unknowns,index}.ts`. The agent stayed inside its
+boundary in both passes — nothing outside `lib/knowledge/`, no commits.
+
+### Both unverified topics resolved
+
+**LLM selection & data security** — grounded. `/strategy` has a real section
+under that exact heading. Split into two claims so a data-security question does
+not return LLM-selection copy.
+
+**The Cadre portal — the useful result was the split.** Existence and purpose are
+grounded on three pages. *How to access it is stated nowhere*: the agent
+enumerated all 102 sitemap URLs, found no portal, login, or client-area route,
+and `/portal` returns 404. The brief names "a client asking how to access the
+Cadre portal" as a demo scenario, so this gap gets hit live and escalates by
+design. Recording "verified absent after enumerating the sitemap" is worth more
+than either a guess or silence.
+
+### The correction that mattered: over-conservatism is also a failure
+
+The first pass rejected **every** case-study figure — 45 hrs, 220 hrs, $420,000
+— reasoning that all clients are "Non-Disclosed Company" and quoting past
+outcomes reads as a forecast.
+
+That was wrong, and reversed on review. **Provenance is not the same as
+independent verification.** Cadre publishes those numbers about itself; the bot's
+job is to ground answers faithfully in approved Cadre sources, not to audit
+Cadre's marketing. Refusing to repeat a figure the source states plainly is not
+caution — it is failing to answer a question the brief explicitly names as a
+common inquiry.
+
+Two examples were curated with attribution carried *inside the claim text*
+("Cadre reports that a non-disclosed manufacturing and logistics client saved
+220 hours monthly…") plus a caution forbidding presentation as verified,
+forecast, or guarantee. The `case-study-outcome-figures` unknown was narrowed to
+cover only what remains genuinely ungroundable.
+
+Worth remembering: a grounding agent tuned only for caution will silently
+under-deliver, and under-delivery does not look like a bug. It looks like rigour.
+
+### The most over-readable claim in the corpus
+
+`/terms-of-service` states the Services "are not tailored to comply with
+industry-specific regulations (HIPAA, FISMA, etc.)… you may not use the
+Services" in such contexts, and may not be used in a way violating GLBA.
+
+The subject is **"the Services"** — a usage limitation. It is *not* a statement
+that Cadre is or is not HIPAA compliant; the document makes no such statement in
+either direction. I verified this wording independently rather than accepting the
+agent's transcription, because a plausible paraphrase here becomes a false claim
+about a real company's compliance posture, and unlike the pricing traps it would
+not look wrong on the page.
+
+The agent also caught a second-order risk I had not anticipated: read naively,
+the GLBA sentence becomes "Cadre doesn't work with financial services" —
+contradicting `industries-served`, where the site lists financial services and
+mortgage and lending. It wrote a cross-reference by claim id so the two cannot be
+played against each other.
+
+### A safety net that does not fire yet
+
+`lib/knowledge/index.ts` throws at module load on duplicate ids, and the agent
+reasoned that a passing build would therefore prove ids are unique. **It does
+not.** Nothing imports `lib/knowledge` yet, so `index.ts` never loads during a
+build — the guard has never executed. Verified uniqueness directly instead: 35
+unique claim ids, 7 unique unknown ids, no cross-set collisions. The guard
+becomes meaningful at Phase 3, when the API route first imports the module.
+
+A test that cannot fail is worth exactly as much as no test, and it is more
+dangerous, because it reports success.
+
+### Deliberate non-findings
+- `/legal/cookie-policy` and `/legal/privacy-rights` were **not** read — scope
+  held down deliberately.
+- Legal pages were recorded in a separate constant and added only to the
+  `sourcesChecked` of unknowns whose subject was actually examined on them. They
+  are **not** listed under `service-pricing`: those pages were never checked for
+  fee terms, and claiming otherwise would overstate the search.
+- `security-certifications-and-data-terms` stays escalating. No named
+  certification appears on either legal page — but absence on two pages is not
+  evidence none exists, and the finding says never to state that Cadre lacks one.
+
+### Flagged, needing a human
+`privacy-data-retention` is `medium`. The sentence "we retain your data for 2
+years" sits immediately after a sentence about consent-based processing, so
+whether it covers all categories or only that one is genuinely ambiguous. The
+agent recorded the literal sentence and named the ambiguity rather than adopting
+the extraction's inference that it applies across categories — correct call.
+
+Also still `medium`: `ai-transformation-intensive-duration`,
+`facilitation-session-formats`, `openai-service-partner`, `leadership-ceo`.
+`contact-details` was promoted to `high` after independent re-verification, with
+one value corrected (`San Diego, CA, 92130` → `San Diego, CA 92130`).
+
+### Verification
+- Boundary: nothing outside `lib/knowledge/`; `prompt.ts`, `escalation.ts`,
+  `openrouter.ts` absent; `app/` and `components/` untouched
+- `npm run typecheck`, `npm run lint`, `npm run build` — all clean
+- Id uniqueness checked directly, not via the non-firing runtime guard
+- Terms of Service wording verified independently against the live page
+- `/strategy` LLM/security section and the $30/month subject verified
+  independently in the prior pass
+
+### Outstanding
+- Nothing consumes `lib/knowledge/` yet — Phase 2 builds prompt and escalation
+  on top of it, at which point `ai-grounding-engineer`'s scope expands to include
+  `lib/prompt.ts` and `lib/escalation.ts`.
+
+### Related commit
+`(this commit)` — curate cadre knowledge base with source-attributed claims
