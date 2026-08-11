@@ -16,7 +16,7 @@ import type { KnowledgeUnknown } from "./types";
  * The cadreai.com pages fetched and read during the 2026-08-10 curation pass.
  * All returned content successfully.
  */
-const PAGES_READ_2026_08_10: readonly string[] = [
+const PAGES_READ_2026_08_10 = [
   "https://cadreai.com/",
   "https://cadreai.com/strategy",
   "https://cadreai.com/ai-transformation-intensive",
@@ -29,7 +29,7 @@ const PAGES_READ_2026_08_10: readonly string[] = [
   "https://cadreai.com/about",
   "https://cadreai.com/contact",
   "https://cadreai.com/sitemap.xml",
-];
+] as const;
 
 /**
  * Legal pages read on 2026-08-10, in a later pass than the list above.
@@ -40,12 +40,22 @@ const PAGES_READ_2026_08_10: readonly string[] = [
  * was actually examined on them. /legal/cookie-policy and /legal/privacy-rights
  * remain unread.
  */
-const LEGAL_PAGES_READ_2026_08_10: readonly string[] = [
+const LEGAL_PAGES_READ_2026_08_10 = [
   "https://cadreai.com/terms-of-service",
   "https://cadreai.com/legal/privacy-policy",
-];
+] as const;
 
-export const unknowns: readonly KnowledgeUnknown[] = [
+/**
+ * `as const satisfies` rather than a plain annotation, so `UnknownId` below is a
+ * union of the actual ids rather than `string`.
+ *
+ * That is what makes `lib/escalation.ts` able to hold a *total* map of
+ * user-facing copy keyed by gap: adding an unknown here without deciding what
+ * the bot says about it becomes a compile error instead of a bot that
+ * improvises. `satisfies` keeps every entry type-checked against
+ * `KnowledgeUnknown`, so nothing is loosened.
+ */
+export const unknowns = [
   {
     id: "service-pricing",
     topic:
@@ -135,7 +145,14 @@ export const unknowns: readonly KnowledgeUnknown[] = [
     checkedAt: "2026-08-10",
     escalate: true,
   },
-];
+] as const satisfies readonly KnowledgeUnknown[];
+
+/**
+ * The id of a recorded gap. Consumers that branch per gap — escalation copy,
+ * pre-model screening rules — key on this so the compiler catches a gap they
+ * forgot to handle.
+ */
+export type UnknownId = (typeof unknowns)[number]["id"];
 
 const unknownsById: ReadonlyMap<string, KnowledgeUnknown> = new Map<
   string,

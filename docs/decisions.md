@@ -189,12 +189,34 @@ that ordering costs nothing and is correct regardless.
   path actually in use.
 
 ### Trade-offs
-No cost saving on repeated turns. At demo scale and a $5 budget, immaterial.
+No cost saving on repeated turns.
+
+### Amended 2026-08-11 — the original rationale is now stale
+
+The deferral rested partly on "the corpus may be too small to qualify." **That is
+no longer true.** Phase 2's assembled stable system prompt measures **29,869
+characters, roughly 7,500 tokens** — comfortably above any documented minimum
+cacheable prefix. At $2/M input that is about **$0.015 per request**, or roughly
+**330 requests on the $5 budget** before output tokens are counted.
+
+So caching is now **technically justified by prompt size**, and the honest
+reason for continuing to defer is different from the original one:
+
+**Implementation belongs in Phase 3**, with the transport layer, where the exact
+`cache_control` behaviour can be verified on the real request path — including
+which usage field names OpenRouter's OpenAI-shaped surface actually returns.
+Implementing it in Phase 2 would mean writing caching code with no request to
+verify it against, which is how the earlier wrong field names got into these
+documents in the first place.
+
+The prompt is already assembled stable-prefix-first and is byte-identical across
+builds (verified), so the ordering work caching depends on is done. What remains
+is transport, and transport is Phase 3.
 
 ### Future production approach
-If the final prompt grows large enough to justify it, implement then — and
-verify both the minimum prefix and the usage field names against OpenRouter's
-current documentation at that time rather than carrying assumptions forward.
+Implement in Phase 3 alongside the OpenRouter client. Verify the minimum prefix
+and the usage field names against current documentation on the live path rather
+than carrying assumptions forward.
 
 ### Superseded
 Reverses twice. First the "verify `cache_read_input_tokens` > 0" pass condition;

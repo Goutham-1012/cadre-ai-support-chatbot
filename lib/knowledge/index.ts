@@ -19,6 +19,7 @@ export type {
 
 export { claims, getClaim, isKnownClaimId, allClaimIds } from "./claims";
 export { unknowns, getUnknown, allUnknownIds } from "./unknowns";
+export type { UnknownId } from "./unknowns";
 
 import { claims } from "./claims";
 import { unknowns } from "./unknowns";
