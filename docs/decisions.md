@@ -220,13 +220,51 @@ Option 3. Each knowledge entry carries a stable `id`. The model returns:
 
 ```ts
 { answer: string,
-  disposition: "answered" | "escalate",
+  disposition: "answered" | "escalate" | "redirect",
   sourceIds: string[] }
 ```
 
-The server validates every returned `sourceId` against the knowledge base before
-the response is delivered. An id that doesn't exist means a fabricated citation.
-`disposition: "answered"` with empty `sourceIds` is equally invalid.
+**Three dispositions, matching the three escalation routes in plan.md Phase 2.**
+An earlier draft of this ADR listed only two and was inconsistent with the plan;
+`redirect` covers off-topic questions, which are neither answerable nor an
+escalation to a human.
+
+Per-disposition rules the server enforces:
+
+| `disposition` | `sourceIds` requirement |
+| --- | --- |
+| `answered` | **At least one**, and **every id must resolve to a known claim** |
+| `escalate` | May be empty |
+| `redirect` | May be empty |
+
+An id that does not exist in the knowledge base is a fabricated citation —
+structurally valid, semantically a lie — and that response is not delivered
+as-is. `disposition: "answered"` with empty `sourceIds` is equally invalid.
+
+### Verified, 2026-08-11
+One live request against `anthropic/claude-sonnet-5` through OpenRouter, with
+`response_format.type = "json_schema"`, `strict: true`, and
+`provider.require_parameters: true`:
+
+- HTTP 200, served by **Amazon Bedrock**, `finish_reason: stop`
+- Contract-conforming: all three fields, valid `disposition`, `sourceIds` an
+  array of strings, no unexpected properties
+- `sourceIds: ["test-claim"]` — resolved to the one id supplied in the fixture
+
+Reproducible via `scripts/verify-structured-output.mjs`.
+
+**Scope of that evidence:** one live request demonstrated that the route serving
+this request returned a contract-conforming structured response. It does not
+guarantee identical behaviour from every future eligible provider route, and it
+says nothing about whether the finished chatbot will *choose* the three
+dispositions correctly — Phase 5 behavioural testing establishes that.
+
+`provider.require_parameters: true` is a **hard requirement of the request
+wrapper, not an optimisation.** Three of the eight endpoints serving this model
+do not advertise `structured_outputs`; without the filter, routing could select
+one of them, and unsupported parameters may be ignored rather than rejected. The
+live request was served by an endpoint advertising structured-output support,
+consistent with the intended routing filter.
 
 ### Why
 - It converts "every answer is grounded" from a claim into a checkable property.
@@ -237,10 +275,19 @@ the response is delivered. An id that doesn't exist means a fabricated citation.
 - Option 2 doesn't scale past the demo and catches nothing at runtime.
 
 ### Trade-offs
-Requires structured-output support through OpenRouter for the chosen model —
-**to be verified against current documentation at implementation time, not
-assumed.** Adds a validation layer and a failure path to design (what the user
-sees when validation fails). Costs some output tokens on every turn.
+Adds a validation layer and a failure path to design (what the user sees when
+validation fails). Costs some output tokens on every turn. Constrains provider
+routing to endpoints supporting the parameter set.
+
+**Carried into Phase 3 — strict validation and token streaming pull against each
+other.** OpenRouter can stream structured output as partial JSON, with the
+completed stream forming the schema-conforming response. But showing answer
+tokens before the whole response is validated weakens the guarantee that an
+invalid `sourceId` or `disposition` never reaches the UI — the text is already on
+screen by the time validation could reject it. Phase 3 chooses deliberately
+between validation-first (non-streaming) and a more complex safe-streaming
+design. Given this product's thesis, the current lean is **validation before
+display over streaming polish**; decide it explicitly rather than by default.
 
 ### Future production approach
 Log validation failures — the rate of fabricated citations is a directly useful

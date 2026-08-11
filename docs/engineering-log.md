@@ -439,4 +439,110 @@ one value corrected (`San Diego, CA, 92130` → `San Diego, CA 92130`).
   `lib/prompt.ts` and `lib/escalation.ts`.
 
 ### Related commit
-`(this commit)` — curate cadre knowledge base with source-attributed claims
+`424ffe7` — curate cadre knowledge base with source-attributed claims
+
+---
+
+## 2026-08-11 — Verifying the ADR-006 contract before building on it
+
+### Goal
+Confirm the grounding contract is actually supported before Phase 2 depends on
+it. ADR-006 specified `{answer, disposition, sourceIds[]}` with server-side
+validation, but structured-output support through OpenRouter for
+`anthropic/claude-sonnet-5` had never been checked.
+
+### What the metadata showed
+`GET /api/v1/models/anthropic/claude-sonnet-5/endpoints` returns **eight**
+endpoints. Five advertise `structured_outputs` (Anthropic, Azure, and three
+Amazon Bedrock variants). **Three do not** — all Google Vertex (global, us,
+europe). Those three list `response_format` but not `structured_outputs`;
+OpenRouter tracks the two as separate capabilities.
+
+So a request carrying `response_format: {type: "json_schema"}` could be routed to
+an endpoint that accepts the parameter's shape without enforcing the schema.
+`provider.require_parameters: true` restricts routing to endpoints supporting
+every requested parameter, which makes it a **hard requirement of the request
+wrapper, not an optimisation.**
+
+### The live check
+`scripts/verify-structured-output.mjs`, run once with
+`node --env-file=.env.local`:
+
+| | |
+| --- | --- |
+| Model requested | `anthropic/claude-sonnet-5` |
+| Provider observed | **Amazon Bedrock** |
+| HTTP | 200, `finish_reason: stop` |
+| Tokens | 416 prompt / 53 completion |
+| `require_parameters` | `true` |
+| `strict` | `true` |
+| Contract | **PASS** |
+
+All checks green: content parses to an object, all three fields present,
+`disposition` valid (`answered`), `sourceIds` an array of strings, count 1, every
+id resolving to the fixture's known claim, no unexpected properties.
+
+### Scope of this evidence
+One live request demonstrated that **the route serving this request** returned a
+contract-conforming structured response. It does **not** guarantee identical
+behaviour from every future eligible provider route — OpenRouter routes
+dynamically among compatible endpoints. The request was served by an endpoint
+advertising structured-output support, consistent with the intended routing
+filter; that is correlation with the filter's purpose, not proof of causation
+from a single call. The response was consistent with strict schema enforcement;
+no unexpected properties were returned.
+
+It also says nothing about whether the finished chatbot will *choose* the three
+dispositions correctly. That is behaviour, not capability, and Phase 5
+establishes it.
+
+### The verifier needed verifying too
+Three defects were found in the check script before it was trusted, all of the
+same kind — **it would have reported success on inputs that should fail:**
+
+1. `answered` with `sourceIds: []` passed. The ADR-006 semantic rule was
+   described in prose but never encoded, so the script validated JSON shape
+   while ignoring the rule the shape exists to serve.
+2. Malformed output crashed it. `sourceIds` missing entirely threw on `.length`
+   of undefined, and `null` content threw on `Object.keys` — both surfacing as
+   verifier exceptions rather than clean contract failures, which reads as a
+   broken script rather than a broken contract.
+3. **It never checked that cited ids exist.** It confirmed `sourceIds` was an
+   array of non-empty strings — so `["completely-made-up-id"]` passed. That is
+   precisely the fabricated-citation failure ADR-006 exists to catch, and the
+   verifier was blind to it.
+
+All three fixed, and the guards tested against the malformed shapes directly
+rather than assumed: fabricated and mixed id sets now fail, empty sets still
+pass for `escalate`/`redirect`, and non-object content produces a clean FAIL.
+
+The pattern is the same one from Phase 1's non-firing duplicate-id guard, in a
+different costume: **a check that cannot fail reports success.** Defect 3 is the
+sharper version — the script was not merely inert, it was actively certifying the
+exact property it did not test.
+
+### ADR-006 amended
+- `disposition` is **three** values (`answered` | `escalate` | `redirect`). The
+  original ADR listed two and contradicted plan.md Phase 2's three escalation
+  routes. `redirect` covers off-topic, which is neither answerable nor a human
+  escalation.
+- Per-disposition `sourceIds` rules written out explicitly.
+- Verification result and its scope recorded.
+- A Phase 3 tension recorded, not solved: strict whole-response validation and
+  visible token streaming pull against each other. Streaming answer text before
+  validation completes means an invalid `sourceId` is already on screen by the
+  time it could be rejected. Current lean is validation-before-display; the point
+  is to decide it deliberately rather than inherit it from whichever is easier.
+
+### Decision
+Keep and commit `scripts/verify-structured-output.mjs`. It stopped being
+throwaway debugging the moment it became re-runnable: a model swap, schema edit,
+or OpenRouter routing change can be re-checked in one command instead of someone
+reconstructing what "verified" meant. A regression test for an architectural
+assumption is a stronger artifact than a log entry asserting it was tested once.
+
+### Cost
+Two live calls, 484 + 469 tokens. Roughly $0.003 against the $5 budget.
+
+### Related commit
+`(this commit)` — verify OpenRouter structured output contract
