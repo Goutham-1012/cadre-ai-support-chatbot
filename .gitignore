@@ -30,6 +30,11 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
+# local dev-server logs — scripts/verify-prompt-cache.mjs writes one when run
+# with `npx next dev > dev.log`. Sanitized (codes/counts only, per the route's
+# own logging rule), but still a local, ephemeral artifact — not source.
+*.log
+
 # env files — secrets never enter Git
 .env*
 !.env.example

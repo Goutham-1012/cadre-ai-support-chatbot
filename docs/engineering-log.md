@@ -676,4 +676,127 @@ clean, including the `as const satisfies` change the agent flagged as its
 highest-risk edit.
 
 ### Related commit
-`(this commit)` — implement grounded prompt and escalation enforcement
+`ef3670c` — implement grounded prompt and escalation enforcement
+
+---
+
+## 2026-08-11 — Phase 3: OpenRouter transport, and a real bug
+
+### Goal
+Implement `lib/openrouter.ts` and `app/api/chat/route.ts`, carrying the
+verified grounding contract across the network boundary. Validation before
+display, per ADR-006. Measure prompt caching rather than assume it.
+
+### How, in two parts
+`api-engineer` at its Phase 3 scope (`14dcd9c`) built the substance, then was
+cut off mid-debug by a session limit — the resumed primary session finished
+the diagnosis, fixed the bug, and ran every verification.
+
+**What the agent produced before the cutoff:** `lib/openrouter.ts`,
+`app/api/chat/route.ts`, `scripts/verify-chat-route.mjs` (a mock-upstream
+harness — full path coverage at zero API cost), and
+`scripts/verify-prompt-cache.mjs` (the live cache measurement). All four
+correctly scoped to its ownership. Both files correctly implement the two
+rules restated in its brief: the transport never calls `JSON.parse()` on model
+output (`enforceGroundedResponse` owns that), and logging carries only
+sanitized codes and counts, never `violation.detail` strings — which
+deliberately interpolate the offending content by design.
+
+Its last words before the session-limit cutoff: *"A 404 from OpenRouter. My
+error mapping deliberately drops upstream messages, so I'll bisect with a
+throwaway diagnostic (404s cost nothing)."* Mid-diagnosis, not mid-failure —
+it had correctly localised the problem and was building the right kind of
+test when it ran out of session.
+
+### The bug — full writeup in `docs/issues-and-fixes.md` ISSUE-001
+
+Confirmed by reproducing against the actual compiled `requestGroundedCompletion`
+(not a hand-rolled request): every real call failed with a fast HTTP 404.
+Root cause was `temperature: 0.2`, added for "low variance, not creativity"
+without checking it against the endpoint metadata already captured before
+Phase 2. `temperature` does not appear in `supported_parameters` on **any** of
+the eight endpoints serving `anthropic/claude-sonnet-5`, and
+`provider.require_parameters: true` — mandatory, per ADR-006 — filters to
+endpoints supporting *every* requested parameter. Combined, they left zero
+eligible endpoints. OpenRouter's own error text confirmed it exactly: *"No
+endpoints found that can handle the requested parameters."*
+
+Fixed by removing `temperature` and the reasoning for why it doesn't come
+back, written directly into the code at the point someone would be tempted to
+re-add it.
+
+**The mock-based test suite would never have caught this** — it validates
+whether the application behaves correctly, not whether the request shape it
+produces is one the real upstream will actually route. Recorded as the
+central lesson of the incident: both kinds of test are necessary, and neither
+substitutes for the other.
+
+### A file outside its stated ownership changed — but not by the agent's edit
+
+`CLAUDE.md` showed as modified. Not an authored edit: `next dev` (Next 16) auto-
+appends an AI-agent warning block to the nearest agent-instructions file it
+finds when the dev server runs, and since this project scaffolds without
+`AGENTS.md` (`--no-agents-md`, a deliberate Phase 0 choice), it landed in
+CLAUDE.md instead. The block is self-documenting — it names its own source
+(`node_modules/next/dist/server/lib/generate-agent-files.js`) and says it will
+be re-added if stripped from an uncommitted diff.
+
+**Decision: keep it.** It is generic, harmless, and thematically consistent
+with the "Next.js 16.3.0 / React 19.2.8" implementation constraint already
+logged in Phase 0 — a standing reminder to check current APIs rather than
+assume framework patterns from training data is exactly the caution that
+constraint calls for. Stripping it would only mean it reappears, with diff
+noise, the next time anyone runs `next dev` locally. Flagged here rather than
+silently accepted, since CLAUDE.md content has been curated deliberately
+throughout this project and this is the one line of it this session did not
+author.
+
+### Process note: stray dev servers
+
+The interrupted agent had left a `next dev` instance running (PID 3552, port
+3002, the real `.env.local`) from its own earlier local testing — an ordinary
+side effect of a session cut off mid-verification, not a bug. Found and
+cleared via `netstat` before starting fresh dev servers for verification, along
+with one other unrelated stray on port 3000. `taskkill` fails inside this
+Bash tool's MSYS path translation (`/PID` gets read as a path); PowerShell's
+`Stop-Process -Id` is the reliable tool for this going forward.
+
+### Verification, this session
+
+- `npm run typecheck`, `npm run lint`, `npm run build` — clean, both before
+  and after the fix
+- Real call via the compiled, actual code (not a reconstruction): confirmed
+  broken pre-fix (404, `kind: bad-request`), confirmed working post-fix
+  (`RESULT: ok`, served by Amazon Bedrock, `finishReason: stop`)
+- **`scripts/verify-chat-route.mjs`** — 52 assertions, **0 failures**, $0 cost.
+  Input boundaries (13), wire request shape (16), gap turn-notice placement
+  (2), post-model enforcement on fabricated citations/prices/malformed JSON
+  (9), upstream failure mapping including a real hang-to-timeout test (12)
+- **`scripts/verify-prompt-cache.mjs`** — 2 live calls, both `CACHE HIT: true`,
+  provider stable (Amazon Bedrock both times), 0 transport checks failed. See
+  ADR-005 "Measured" for the honest nuance: both calls read a cache written
+  moments earlier by my own diagnostic call, so the script's own
+  write-then-read check reports `false` even though caching plainly works —
+  the same 10,606-token prefix was read across three separate process
+  invocations, including one with a different turn notice appended after the
+  cache breakpoint, which is the property that actually matters
+- Boundary held: everything the agent produced was inside `lib/openrouter.ts`,
+  `app/api/chat/route.ts`, `scripts/verify-*.mjs`. The `CLAUDE.md` change was
+  tooling, not an edit — see above
+
+### Cost
+
+Roughly **$0.04–0.05** spent this session across diagnosis and verification —
+one full-prompt cache-write call ($0.028), two cache-read calls (~$0.005 +
+$0.004), a handful of near-free 404s and short-prompt probes. Combined with
+the ~$0.003 spent verifying ADR-006 earlier, total project spend is
+approximately **$0.04–0.05 of the $5 budget.**
+
+### Outstanding
+- `docs/issues-and-fixes.md` created — first real incident
+- ADR-005 carries an additive "Measured" correction rather than a rewrite of
+  the original estimate
+- Nothing committed yet — pending review
+
+### Related commit
+`(pending)` — Phase 3 transport, structured-output fix, and verification

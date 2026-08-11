@@ -213,10 +213,30 @@ The prompt is already assembled stable-prefix-first and is byte-identical across
 builds (verified), so the ordering work caching depends on is done. What remains
 is transport, and transport is Phase 3.
 
+### Measured 2026-08-11 — the char/4 estimate was off
+
+Phase 3 implemented and ran it. The real request reports **`prompt_tokens:
+10,620`**, not the ~7,500 estimated from `chars / 4`. The tokenizer isn't a
+flat 4 characters per token, and `prompt_tokens` also counts the JSON-schema
+and wire-format overhead the character count didn't include. None of the
+architectural conclusions above change — caching is still justified by size,
+just more so than estimated — but the number itself was a guess dressed as a
+fact, and the guess was wrong by about 40%. Corrected here rather than silently
+edited into the estimate above, per this project's own rule about not
+rewriting a superseded claim.
+
+**Live result** (full detail in `docs/engineering-log.md` and
+`docs/issues-and-fixes.md` ISSUE-001): the same 10,606-token stable prefix was
+read from cache across three separate calls in three separate process
+invocations, including one where a different volatile turn notice was appended
+after the cache breakpoint — direct confirmation that the notice does not
+invalidate the cached prefix, which is the property this design depends on.
+
 ### Future production approach
-Implement in Phase 3 alongside the OpenRouter client. Verify the minimum prefix
-and the usage field names against current documentation on the live path rather
-than carrying assumptions forward.
+Verify the minimum prefix and the usage field names against current
+documentation on the live path rather than carrying assumptions forward — done,
+this phase: `usage.prompt_tokens_details.cached_tokens` /
+`.cache_write_tokens`, not Anthropic's native field names.
 
 ### Superseded
 Reverses twice. First the "verify `cache_read_input_tokens` > 0" pass condition;
