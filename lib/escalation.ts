@@ -204,8 +204,8 @@ function leadIn(unknown: KnowledgeUnknown, copy: GapCopy): string {
  * subject was not screened. Still names its limit rather than stonewalling.
  */
 const GENERIC_ESCALATION_ANSWER =
-  "That's outside what I can answer from Cadre's own published material, and I " +
-  "won't guess at it. " +
+  "I couldn't produce a verified answer to that safely this time. Please try " +
+  "again, or reach out now if it can't wait. " +
   HANDOFF_SENTENCE;
 
 /**
