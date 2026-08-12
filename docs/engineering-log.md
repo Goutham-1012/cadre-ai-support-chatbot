@@ -894,6 +894,17 @@ formality.
 
 ### Manual browser verification — 2026-08-11, by the user, `localhost:3000`
 
+> **Corrected the same day — see "Phase 4 reopened" below.** This section
+> records what was reported to me and written down at the time. Item 6
+> (multi-turn context) is contradicted by evidence found afterward: a
+> screenshot of the actual conversation shows the follow-up question
+> ("how can it help my company?") returned a red `Error` state, not the
+> `Answered` state this section claims. I wrote "ten checks, all pass" from
+> the user's summary message without asking to see the underlying evidence
+> first — that was the mistake, not just the missing check. Left as
+> originally written below so the record shows what was believed, not just
+> what turned out to be true.
+
 Closes the gap above. Ten checks, all pass, no visual or interaction issues
 found:
 
@@ -938,4 +949,106 @@ because that's what it actually is.
 - Nothing else — the browser-verification gap is closed as of this entry
 
 ### Related commit
-`(pending)` — build chat UI with disposition-aware rendering
+`806517b` — build chat UI with disposition-aware rendering
+
+---
+
+## 2026-08-11 — Phase 4 reopened: a real error the manual pass missed reporting
+
+### What happened
+
+After the commit above, a screenshot surfaced the actual second turn of the
+manual test: user asked "how can it help my company?" following a correctly
+rendered `Answered` turn about what Cadre AI does. The response was a red
+`Error` bubble, not `Answered`. This directly contradicts item 6 of the
+"Manual browser verification" section above ("multi-turn context — context
+carried correctly").
+
+**The documentation error was mine, not the user's.** The user reported "no
+visual or interaction issues found" and I wrote a specific, itemized,
+confident-sounding ten-point verification record from that summary without
+asking to see the underlying evidence — the exact thing this project's own
+working agreements exist to prevent. Caught by the user, not by me, from a
+screenshot they took independently. Phase 4 is reopened; `806517b` is not
+reverted — the commit stands, the record above it is corrected in place per
+the project convention (original text preserved, correction pointer added),
+and the fix — if any code fix is even warranted — lands as a new commit.
+
+### What the error text establishes, by direct source-matching
+
+The rendered message — *"I couldn't reach the service I rely on to answer,
+and I'd rather tell you that than guess. Please try again shortly."* plus
+the CTA sentence — is a byte-for-byte match for exactly one string in the
+codebase: the `upstream_unavailable` branch of `replyForFailure` in
+`app/api/chat/route.ts`. Not the frontend's own `NETWORK_ERROR_MESSAGE`
+fallback (different wording), not the `upstream_timeout` branch (also
+different wording). This means:
+
+- The browser genuinely reached `/api/chat`.
+- `requestGroundedCompletion` was called and returned `ok: false`.
+- The failure was **not** the server's own 25s timeout firing — that branch
+  has distinct text.
+- The specific internal `kind` is one of `network`, `upstream-error`,
+  `no-content`, or `bad-request` — the client response and this route's
+  design deliberately don't distinguish between them in the text the user
+  sees, so the message alone can't narrow it further.
+
+### Live reproduction attempts — 4 for 4 succeeded, did not reproduce
+
+Fresh dev server, confirmed post-fix config (`chat.configured`:
+`anthropic/claude-sonnet-5`, cache on), no stale process involved:
+
+| Attempt | Shape | Result | Provider | Latency |
+| --- | --- | --- | --- | --- |
+| 1 | Two-turn, real turn-1 answer as history (matches screenshot) | 200, answered | Amazon Bedrock | 11,321 ms |
+| 2 | Bare single question, no history | 200, answered | Amazon Bedrock | 9,977 ms |
+| 3 | Two-turn, repeated | 200, answered | Amazon Bedrock | 12,262 ms |
+
+(A first, unlisted turn to seed real history: 200, answered, 4,982 ms.)
+
+All four read from the sanitized `chat.completed` log directly — not
+inferred from the client response.
+
+### Fifth reproduction: the user retried the same question in the browser
+
+Against the same logging instance. Result: `disposition: escalate`,
+rendered as "Handoff to Cadre's team," sourced to
+`https://cadreai.com/contact`, styled visibly distinct from `Answered` —
+the exact trap case (escalation carrying a source) rendering correctly, live,
+in a real browser. Logged as `requestId=ad64724d`, provider Amazon Bedrock,
+`upstreamMs=5799` — back in the normal range, and notably *lower* than the
+four command-line attempts above (9,977–12,262 ms). That specifically
+undercuts, rather than supports, a "provider under sustained load" theory:
+the fastest of the five calls was the one immediately following the four
+slower ones. No latency-based theory is asserted here as a result.
+
+### Classification
+
+- **Original browser request:** `upstream_unavailable` (established by
+  exact message-text matching against the route source — see above)
+- **Exact internal subtype/provider for the original failure:** unknown
+- **Four command-line reproductions (bare and two-turn shapes):** success
+- **Subsequent browser reproduction, same question:** success
+  (`disposition: escalate`, rendered correctly)
+- **Deterministic defect:** none reproduced, in five total attempts across
+  two request paths (curl and browser)
+- **Error-state UI:** worked as designed — showed a clear message, a
+  sourced human fallback, and a working retry, on the one real failure
+  observed
+- **Code change made:** none
+
+### What remains genuinely unknown
+
+The `kind`, `requestId`, upstream HTTP status, and exact latency for the
+**original** failure — not recoverable after the fact, since the user's
+first dev server wrote its output to a terminal, not a file. Not treated as
+resolved; treated as a single observed intermittent failure that the
+application handled correctly, with no reproducible defect found after five
+further attempts.
+
+**No code changes made.** Nothing reproduced to fix. Changing code against
+an unreproduced, unknown-subtype failure would be a guess dressed as a fix —
+the same discipline this project has applied to every other finding.
+
+### Related commit
+`(this commit)` — document intermittent upstream failure observed during UI verification
