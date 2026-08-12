@@ -189,12 +189,54 @@ that ordering costs nothing and is correct regardless.
   path actually in use.
 
 ### Trade-offs
-No cost saving on repeated turns. At demo scale and a $5 budget, immaterial.
+No cost saving on repeated turns.
+
+### Amended 2026-08-11 — the original rationale is now stale
+
+The deferral rested partly on "the corpus may be too small to qualify." **That is
+no longer true.** Phase 2's assembled stable system prompt measures **29,869
+characters, roughly 7,500 tokens** — comfortably above any documented minimum
+cacheable prefix. At $2/M input that is about **$0.015 per request**, or roughly
+**330 requests on the $5 budget** before output tokens are counted.
+
+So caching is now **technically justified by prompt size**, and the honest
+reason for continuing to defer is different from the original one:
+
+**Implementation belongs in Phase 3**, with the transport layer, where the exact
+`cache_control` behaviour can be verified on the real request path — including
+which usage field names OpenRouter's OpenAI-shaped surface actually returns.
+Implementing it in Phase 2 would mean writing caching code with no request to
+verify it against, which is how the earlier wrong field names got into these
+documents in the first place.
+
+The prompt is already assembled stable-prefix-first and is byte-identical across
+builds (verified), so the ordering work caching depends on is done. What remains
+is transport, and transport is Phase 3.
+
+### Measured 2026-08-11 — the char/4 estimate was off
+
+Phase 3 implemented and ran it. The real request reports **`prompt_tokens:
+10,620`**, not the ~7,500 estimated from `chars / 4`. The tokenizer isn't a
+flat 4 characters per token, and `prompt_tokens` also counts the JSON-schema
+and wire-format overhead the character count didn't include. None of the
+architectural conclusions above change — caching is still justified by size,
+just more so than estimated — but the number itself was a guess dressed as a
+fact, and the guess was wrong by about 40%. Corrected here rather than silently
+edited into the estimate above, per this project's own rule about not
+rewriting a superseded claim.
+
+**Live result** (full detail in `docs/engineering-log.md` and
+`docs/issues-and-fixes.md` ISSUE-001): the same 10,606-token stable prefix was
+read from cache across three separate calls in three separate process
+invocations, including one where a different volatile turn notice was appended
+after the cache breakpoint — direct confirmation that the notice does not
+invalidate the cached prefix, which is the property this design depends on.
 
 ### Future production approach
-If the final prompt grows large enough to justify it, implement then — and
-verify both the minimum prefix and the usage field names against OpenRouter's
-current documentation at that time rather than carrying assumptions forward.
+Verify the minimum prefix and the usage field names against current
+documentation on the live path rather than carrying assumptions forward — done,
+this phase: `usage.prompt_tokens_details.cached_tokens` /
+`.cache_write_tokens`, not Anthropic's native field names.
 
 ### Superseded
 Reverses twice. First the "verify `cache_read_input_tokens` > 0" pass condition;
@@ -220,13 +262,51 @@ Option 3. Each knowledge entry carries a stable `id`. The model returns:
 
 ```ts
 { answer: string,
-  disposition: "answered" | "escalate",
+  disposition: "answered" | "escalate" | "redirect",
   sourceIds: string[] }
 ```
 
-The server validates every returned `sourceId` against the knowledge base before
-the response is delivered. An id that doesn't exist means a fabricated citation.
-`disposition: "answered"` with empty `sourceIds` is equally invalid.
+**Three dispositions, matching the three escalation routes in plan.md Phase 2.**
+An earlier draft of this ADR listed only two and was inconsistent with the plan;
+`redirect` covers off-topic questions, which are neither answerable nor an
+escalation to a human.
+
+Per-disposition rules the server enforces:
+
+| `disposition` | `sourceIds` requirement |
+| --- | --- |
+| `answered` | **At least one**, and **every id must resolve to a known claim** |
+| `escalate` | May be empty |
+| `redirect` | May be empty |
+
+An id that does not exist in the knowledge base is a fabricated citation —
+structurally valid, semantically a lie — and that response is not delivered
+as-is. `disposition: "answered"` with empty `sourceIds` is equally invalid.
+
+### Verified, 2026-08-11
+One live request against `anthropic/claude-sonnet-5` through OpenRouter, with
+`response_format.type = "json_schema"`, `strict: true`, and
+`provider.require_parameters: true`:
+
+- HTTP 200, served by **Amazon Bedrock**, `finish_reason: stop`
+- Contract-conforming: all three fields, valid `disposition`, `sourceIds` an
+  array of strings, no unexpected properties
+- `sourceIds: ["test-claim"]` — resolved to the one id supplied in the fixture
+
+Reproducible via `scripts/verify-structured-output.mjs`.
+
+**Scope of that evidence:** one live request demonstrated that the route serving
+this request returned a contract-conforming structured response. It does not
+guarantee identical behaviour from every future eligible provider route, and it
+says nothing about whether the finished chatbot will *choose* the three
+dispositions correctly — Phase 5 behavioural testing establishes that.
+
+`provider.require_parameters: true` is a **hard requirement of the request
+wrapper, not an optimisation.** Three of the eight endpoints serving this model
+do not advertise `structured_outputs`; without the filter, routing could select
+one of them, and unsupported parameters may be ignored rather than rejected. The
+live request was served by an endpoint advertising structured-output support,
+consistent with the intended routing filter.
 
 ### Why
 - It converts "every answer is grounded" from a claim into a checkable property.
@@ -237,10 +317,19 @@ the response is delivered. An id that doesn't exist means a fabricated citation.
 - Option 2 doesn't scale past the demo and catches nothing at runtime.
 
 ### Trade-offs
-Requires structured-output support through OpenRouter for the chosen model —
-**to be verified against current documentation at implementation time, not
-assumed.** Adds a validation layer and a failure path to design (what the user
-sees when validation fails). Costs some output tokens on every turn.
+Adds a validation layer and a failure path to design (what the user sees when
+validation fails). Costs some output tokens on every turn. Constrains provider
+routing to endpoints supporting the parameter set.
+
+**Carried into Phase 3 — strict validation and token streaming pull against each
+other.** OpenRouter can stream structured output as partial JSON, with the
+completed stream forming the schema-conforming response. But showing answer
+tokens before the whole response is validated weakens the guarantee that an
+invalid `sourceId` or `disposition` never reaches the UI — the text is already on
+screen by the time validation could reject it. Phase 3 chooses deliberately
+between validation-first (non-streaming) and a more complex safe-streaming
+design. Given this product's thesis, the current lean is **validation before
+display over streaming polish**; decide it explicitly rather than by default.
 
 ### Future production approach
 Log validation failures — the rate of fabricated citations is a directly useful

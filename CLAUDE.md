@@ -55,19 +55,35 @@ inference from adjacent facts, not other domains.
 
 ### Coverage status
 
+Curated in Phase 1: **35 claims, 7 unknowns** in `lib/knowledge/`.
+
 | Topic | Status |
 | --- | --- |
 | Positioning, services, industries, departments | ✅ Brief + site |
-| Partners (OpenAI, Anthropic, Google, Microsoft, AWS, Salesforce, Snowflake, OpenRouter) | ✅ Brief |
-| AI Maturity Index — eight-pillar framework, graded per area | ✅ Verified on `/contact` |
-| Booking — "Talk to an AI Strategist" CTA + contact form | ✅ Verified on `/contact` |
-| Case studies | ⚠️ Exist under Resources; content not curated |
-| Cadre portal (tracking tools, agents, training, results) | ⚠️ Reported present; **not yet read** |
-| LLM selection & data security | ⚠️ Reported on the strategy page; **not yet read** |
-| Service pricing | ❌ **Not found in official sources reviewed as of 2026-08-10.** Treat as unsupported; escalate. |
+| Partners — OpenAI, Anthropic, Google, Microsoft, AWS, Salesforce, Snowflake, **plus OpenRouter for model access** | ✅ Brief. Keep the "for model access" qualifier; OpenRouter is not presented as a peer partnership. |
+| AI Maturity Index — eight-pillar framework, graded per pillar | ✅ `/contact` |
+| Booking — "Talk to an AI Strategist" CTA + contact form | ✅ `/contact` |
+| LLM selection & data security | ✅ `/strategy` — real section under that exact heading |
+| Cadre portal | ✅ **Existence and purpose** (`/ai-engineering`) · ⚠️ **Access method unsupported** — no portal/login route in the 102-URL sitemap, `/portal` 404s. Access questions escalate. |
+| Case studies | ✅ Two outcomes curated with explicit Cadre-reported attribution · ⚠️ Named clients and uncurated figures remain ungroundable |
+| Industry-regulation limits (HIPAA / FISMA / ADA / GLBA) | ✅ `/terms-of-service`, **strictly scoped to "the Services"** |
+| Security certifications & data-processing terms | ❌ No named certification (SOC 2, ISO) or contractual commitment found on `/terms-of-service` or `/legal/privacy-policy`. Escalate. |
+| Service pricing | ❌ **Not found in official sources reviewed as of 2026-08-10.** Escalate. |
 
-The ⚠️ rows behave exactly like unknowns until someone reads the page. Do not
-soften them into answers. Phase 1 resolves them.
+### Two traps in this corpus
+
+**Third-party costs are not Cadre pricing.** `/strategy` carries a $30/month
+per-employee figure for platform licences (ChatGPT, Copilot, Claude);
+`/ai-engineering` mentions a $50/month tool. Neither is Cadre's price. Both are
+recorded inside the `service-pricing` unknown so they are not re-litigated.
+
+**The GLBA sentence is not an industry exclusion.** The Terms say the Services
+may not be used in a way that would violate GLBA. Read naively that becomes
+"Cadre doesn't serve financial services" — which contradicts `industries-served`,
+where the site lists financial services *and* mortgage and lending. Likewise,
+"the Services are not tailored to comply with HIPAA/FISMA" is a **usage
+limitation on the Services**, never a statement that Cadre is or isn't compliant.
+The Terms make no such statement in either direction. Do not generalise it.
 
 ---
 
@@ -193,3 +209,13 @@ something broke.
   re-run an identical failing prompt and hope.
 - **Test refusal paths as deliberately as happy paths.** Ask the bot what Cadre
   charges. A number in the response is a P0 bug.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

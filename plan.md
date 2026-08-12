@@ -137,15 +137,35 @@ the escalation boundary is this product's thesis.
 
 - [ ] `lib/openrouter.ts` — client wrapper, base URL `https://openrouter.ai/api/v1`,
       OpenAI-compatible shape, model from env
-- [ ] `app/api/chat/route.ts` — streaming, server-only, key never client-side
+- [ ] `app/api/chat/route.ts` — server-only, key never client-side.
+      **Complete response, not streamed:**
+
+      OpenRouter complete response → extract `message.content` →
+      `enforceGroundedResponse(raw)` → safe JSON response
+
+- [ ] **Validation before display.** Streaming answer text to the browser would
+      put a fabricated price or an invalid `sourceId` on screen *before*
+      validation could reject it, silently undoing the guarantee Phases 1–2
+      exist to provide. Grounding integrity is chosen over streaming polish
+      deliberately — see ADR-006.
+- [ ] Transport does **not** parse model JSON itself. `enforceGroundedResponse`
+      accepts the raw string and handles malformed output; parsing first would
+      throw before the validator and bypass the deterministic fallback.
 - [ ] Error handling that degrades honestly: rate limit, upstream 5xx, timeout,
       malformed response — each with a distinct user-visible message. No blank
       screens, no silent failures
-- [ ] Log token usage per request, using whatever field names OpenRouter's
-      current docs specify — its Chat Completions surface is OpenAI-shaped, not
-      Anthropic-shaped, so do not assume Anthropic-native usage fields
+- [ ] Input boundaries: malformed body → 400, empty messages → 400, oversized
+      input rejected, client-supplied `system` roles never trusted
+- [ ] Log sanitized usage and violation **codes** only — never model output,
+      user messages, or violation `detail` strings, which embed the offending
+      content by design
+- [ ] Implement and **measure** prompt caching (ADR-005) — two requests sharing
+      the stable prefix, telemetry inspected both times, using whatever field
+      names OpenRouter's current docs specify. Its Chat Completions surface is
+      OpenAI-shaped, not Anthropic-shaped
 
-**Exit:** `curl` against the deployed endpoint returns a grounded streamed answer.
+**Exit:** `curl` against the deployed endpoint returns a validated, grounded
+response.
 
 ---
 
@@ -153,8 +173,10 @@ the escalation boundary is this product's thesis.
 
 *Subagent: `frontend-engineer`.*
 
-- [ ] `components/Chat.tsx` — message list, input, streaming render
-- [ ] Visible states: thinking, streaming, error, escalated
+- [ ] `components/Chat.tsx` — message list, input, rendered complete responses
+      (the API returns a validated whole response, not a token stream)
+- [ ] Visible states: thinking, error, escalated. **Escalation may carry
+      `sourceIds`** — do not treat "has sources" as equivalent to "answered"
 - [ ] Escalation responses visually distinct — the handoff should read as a
       deliberate product state, not a failure
 - [ ] Mobile-workable, a few suggested opening questions
@@ -183,9 +205,10 @@ Adversarial, not confirmatory. The happy path will already work by now.
 - [ ] Cold-load the production URL on a phone
 - [ ] README: setup, plus a plain list of what's broken or unbuilt
 
-**Not a pass condition:** a prompt-cache hit. Caching is deferred entirely
-(ADR-005) — the corpus may be too small for it to apply, and it is not part of
-what's being assessed.
+**Not a re-litigation target:** prompt caching. Implemented and measured on the
+live path in Phase 3 (ADR-005, amended) — a cache hit was already confirmed
+across three separate process invocations. Phase 5 doesn't need to re-prove
+this; it's settled.
 
 **Exit:** an honest, written account of what works and what doesn't.
 
@@ -199,9 +222,9 @@ ships a `chatbot-evaluator` before there is a chatbot to evaluate is decorating.
 | Agent | Owns | Introduced |
 | --- | --- | --- |
 | `ai-grounding-engineer` | `knowledge/`, prompt design, escalation rules, source grounding | Phase 1 |
-| `api-engineer` | OpenRouter integration, `/api/chat`, streaming, secrets, error handling | Phase 3 |
+| `api-engineer` | OpenRouter integration, `/api/chat`, response validation, caching, secrets, error handling | Phase 3 |
 | `frontend-engineer` | Chat UI, message states, responsive layout, escalation presentation | Phase 4 |
-| `qa-engineer` | build / lint / typecheck, API edge cases, network + streaming failures | Phase 5 |
+| `qa-engineer` | build / lint / typecheck, API edge cases, network and timeout failures | Phase 5 |
 | `chatbot-evaluator` | Adversarial behaviour: hallucination, pricing pressure, injection, multi-turn drift | Phase 5 |
 
 **Ownership is bounded — they do not all edit everything.** Isolated context per
@@ -224,11 +247,15 @@ Cut deliberately. Each has a reason and a re-entry condition.
 | Conversation persistence | In-memory per session is enough to demo. A DB is a schema, a migration, a hosting decision. | Handoff continuity, or conversation analytics. |
 | Live booking integration | No credentials, no endpoint. Routes to the real "Talk to an AI Strategist" path instead. | Real scheduler access. |
 | Analytics / feedback | Real production value, zero demo value. | Post-launch, to find what escalates most. |
-| Prompt caching | Deferred. The corpus may be too small to qualify, minimums vary by model, and caching is not in the rubric — a side optimization that carries interview risk and no marks. | The final prompt is large enough to justify it; verify behaviour against OpenRouter's docs at that point. |
+| Token streaming to the browser | Validation needs the complete response. Streaming would put unvalidated text on screen before `enforceGroundedResponse` could reject it. Deliberate: grounding integrity over streaming polish. | Safe-streaming design that withholds display until validation passes. |
 
-**If time runs short, cut in this order:** streaming render polish → suggested
-questions → mobile layout. **Never cut** the escalation path or the deployed URL
-— they are, respectively, the thesis and the deliverable.
+**Prompt caching is no longer deferred** — the stable prompt measures ~7,500
+tokens, so the original "corpus may be too small" rationale is stale. It is
+implemented and measured in Phase 3 with the transport (ADR-005, amended).
+
+**If time runs short, cut in this order:** suggested questions → mobile layout →
+visual polish. **Never cut** the escalation path or the deployed URL — they are,
+respectively, the thesis and the deliverable.
 
 ---
 
@@ -239,7 +266,7 @@ questions → mobile layout. **Never cut** the escalation path or the deployed U
 | Hallucinated Cadre facts | Highest-severity failure. Phase 5 attacks it directly; a fabricated price is P0. |
 | Curated knowledge drifts from the live site | Accepted trade-off of build-time curation. Every fact carries its source URL so it can be re-checked. |
 | $5 OpenRouter budget exhausted | Sonnet 5 default at $2/$10. Watch spend during Phase 5 — adversarial testing is the token-hungry phase. |
-| Streaming works locally, breaks on Vercel | Deployed from Phase 0; test streaming against the deployed URL, not just localhost. |
+| Route works locally, breaks on Vercel | Deployed from Phase 0; test the API against the deployed URL, not just localhost. Serverless timeouts bite a non-streamed complete response harder than a streamed one — measure real latency. |
 | Over-building the UI | Timeboxed to one hour. The escalation boundary is what's assessed, not CSS. |
 
 ---
@@ -259,10 +286,12 @@ questioning.
   decision rather than a code one. *Planned:* a documented head-to-head on 5–10
   hard questions in `docs/evaluation.md` — until then this is reasoned, not
   measured, and should be described that way.
-- **Why caching is deferred:** stable-prefix ordering is free so it stays, but
-  caching itself is off the table — minimums vary by model, the corpus may not
-  qualify, and it earns no marks while carrying the risk of a confidently wrong
-  answer about a field name.
+- **Why caching is implemented:** Phase 2 showed the stable prompt was large
+  enough (~10.6k measured tokens) to make repeated-prefix cost material —
+  the original "may not qualify" deferral was stale by Phase 3. Caching was
+  implemented with the transport rather than assumed from documentation, then
+  verified on the live path: repeated requests demonstrated real cache reads,
+  confirmed across multiple process invocations (ADR-005, amended).
 - **How grounding is enforced:** the server validates model-returned `sourceIds`
   against the knowledge base, so a fabricated citation is caught rather than
   delivered. "Every answer is grounded" is a property the app checks, not a
