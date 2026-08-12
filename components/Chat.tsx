@@ -154,63 +154,75 @@ export default function Chat() {
   };
 
   return (
-    <div className="mx-auto flex h-dvh w-full max-w-2xl flex-col bg-zinc-50">
-      <header className="border-b border-zinc-200 bg-white px-4 py-3">
-        <h1 className="text-base font-semibold text-zinc-900">Cadre AI Support</h1>
-        <p className="text-xs text-zinc-500">
-          Ask about Cadre&apos;s services, industries, or how to get started.
-        </p>
-      </header>
+    // The outer container carries the surface colour edge to edge, so a wide
+    // viewport shows the app's own background rather than the body's (which is
+    // near-black under prefers-color-scheme: dark — the original cause of the
+    // black side margins).
+    //
+    // The application itself is full-width: `max-w-none` means header,
+    // conversation, and composer all span the viewport, with padding that grows
+    // on larger screens instead of a hard width cap. Readability is handled
+    // where it belongs — on the individual message bubbles (`lg:max-w-2xl` in
+    // MessageItem), not by shrinking the whole application.
+    <div className="flex h-dvh w-full justify-center bg-zinc-50">
+      <div className="flex h-full w-full max-w-none flex-col">
+        <header className="border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
+          <h1 className="text-base font-semibold text-zinc-900">Cadre AI Support</h1>
+          <p className="text-xs text-zinc-500">
+            Ask about Cadre&apos;s services, industries, or how to get started.
+          </p>
+        </header>
 
-      <div
-        role="log"
-        aria-live="polite"
-        aria-label="Conversation with Cadre AI support"
-        className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
-      >
-        {messages.length === 0 && (
-          <SuggestedQuestions onSelect={submitMessage} disabled={isSending} />
-        )}
-        {messages.map((message) => (
-          <MessageItem
-            key={message.id}
-            message={message}
-            onRetry={retryMessage}
-            retryDisabled={isSending}
-          />
-        ))}
-        {isSending && <ThinkingBubble />}
-        <div ref={listEndRef} />
-      </div>
-
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-end gap-2 border-t border-zinc-200 bg-white px-4 py-3"
-      >
-        <label htmlFor={inputId} className="sr-only">
-          Message Cadre AI support
-        </label>
-        <input
-          id={inputId}
-          name="message"
-          type="text"
-          value={input}
-          onChange={(event) => setInput(event.target.value)}
-          disabled={isSending}
-          maxLength={MAX_MESSAGE_CHARS}
-          placeholder="Ask a question about Cadre AI…"
-          autoComplete="off"
-          aria-label="Message Cadre AI support"
-          className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-base text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-zinc-500 disabled:cursor-not-allowed disabled:bg-zinc-100"
-        />
-        <button
-          type="submit"
-          disabled={isSending || input.trim().length === 0}
-          className="shrink-0 rounded-full bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300"
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Conversation with Cadre AI support"
+          className="flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8"
         >
-          {isSending ? "Sending…" : "Send"}
-        </button>
-      </form>
+          {messages.length === 0 && (
+            <SuggestedQuestions onSelect={submitMessage} disabled={isSending} />
+          )}
+          {messages.map((message) => (
+            <MessageItem
+              key={message.id}
+              message={message}
+              onRetry={retryMessage}
+              retryDisabled={isSending}
+            />
+          ))}
+          {isSending && <ThinkingBubble />}
+          <div ref={listEndRef} />
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-end gap-2 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6 lg:px-8"
+        >
+          <label htmlFor={inputId} className="sr-only">
+            Message Cadre AI support
+          </label>
+          <input
+            id={inputId}
+            name="message"
+            type="text"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            disabled={isSending}
+            maxLength={MAX_MESSAGE_CHARS}
+            placeholder="Ask a question about Cadre AI…"
+            autoComplete="off"
+            aria-label="Message Cadre AI support"
+            className="min-w-0 flex-1 rounded-full border border-zinc-300 bg-white px-4 py-2.5 text-base text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-zinc-500 disabled:cursor-not-allowed disabled:bg-zinc-100"
+          />
+          <button
+            type="submit"
+            disabled={isSending || input.trim().length === 0}
+            className="shrink-0 rounded-full bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300"
+          >
+            {isSending ? "Sending…" : "Send"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@
  */
 import type { DisplayMessage, Disposition } from "./types";
 import { SourceList } from "./SourceList";
+import { linkifyAnswer } from "./linkify";
 
 const DISPOSITION_META: Record<
   Disposition,
@@ -37,11 +38,49 @@ interface MessageItemProps {
   readonly retryDisabled: boolean;
 }
 
+/**
+ * Render body text with allowlisted URLs as real anchors.
+ *
+ * Segments come from `linkifyAnswer`, which returns data rather than markup —
+ * nothing here uses `dangerouslySetInnerHTML`. Text segments are emitted
+ * verbatim, so the parent's `whitespace-pre-wrap` still preserves line breaks
+ * and spacing exactly as before.
+ */
+function LinkedText({
+  text,
+  sources,
+}: {
+  readonly text: string;
+  readonly sources?: readonly { readonly source: string }[];
+}) {
+  const segments = linkifyAnswer(text, sources);
+
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.kind === "link" ? (
+          <a
+            key={index}
+            href={segment.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:opacity-80"
+          >
+            {segment.label}
+          </a>
+        ) : (
+          <span key={index}>{segment.value}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProps) {
   if (message.kind === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-white sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-white sm:max-w-[75%] lg:max-w-2xl">
           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
         </div>
       </div>
@@ -51,13 +90,16 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
   if (message.kind === "error") {
     return (
       <div className="flex justify-start">
-        <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-red-200 bg-red-50 px-4 py-2.5 sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-red-200 bg-red-50 px-4 py-2.5 sm:max-w-[75%] lg:max-w-2xl">
           <span className="mb-1 inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
             Error
           </span>
-          {/* error.message rendered verbatim: no prefix, no rewrite, no second mapping. */}
+          {/* error.message rendered verbatim: no prefix, no rewrite, no second
+              mapping. Linkified only — the text itself is unchanged, and the
+              same cadreai.com allowlist applies, so the contact route the route
+              handler points at is clickable here too. */}
           <p className="whitespace-pre-wrap break-words text-sm text-red-900">
-            {message.message}
+            <LinkedText text={message.message} />
           </p>
           <button
             type="button"
@@ -77,7 +119,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
   return (
     <div className="flex justify-start">
       <div
-        className={`max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-2.5 sm:max-w-[75%] ${meta.bubbleClass}`}
+        className={`max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-2.5 sm:max-w-[75%] lg:max-w-2xl ${meta.bubbleClass}`}
       >
         <span
           className={`mb-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
@@ -85,7 +127,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
           {meta.label}
         </span>
         <p className="whitespace-pre-wrap break-words text-sm text-zinc-900">
-          {message.answer}
+          <LinkedText text={message.answer} sources={message.sources} />
         </p>
         <SourceList sources={message.sources} />
       </div>
