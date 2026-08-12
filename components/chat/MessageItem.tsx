@@ -80,7 +80,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
   if (message.kind === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-white sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-4 py-2.5 text-white sm:max-w-[75%] lg:max-w-2xl">
           <p className="whitespace-pre-wrap break-words text-sm">{message.content}</p>
         </div>
       </div>
@@ -90,7 +90,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
   if (message.kind === "error") {
     return (
       <div className="flex justify-start">
-        <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-red-200 bg-red-50 px-4 py-2.5 sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-2xl rounded-bl-sm border border-red-200 bg-red-50 px-4 py-2.5 sm:max-w-[75%] lg:max-w-2xl">
           <span className="mb-1 inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
             Error
           </span>
@@ -119,7 +119,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
   return (
     <div className="flex justify-start">
       <div
-        className={`max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-2.5 sm:max-w-[75%] ${meta.bubbleClass}`}
+        className={`max-w-[85%] rounded-2xl rounded-bl-sm px-4 py-2.5 sm:max-w-[75%] lg:max-w-2xl ${meta.bubbleClass}`}
       >
         <span
           className={`mb-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${meta.badgeClass}`}
