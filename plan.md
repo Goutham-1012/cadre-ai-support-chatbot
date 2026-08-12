@@ -205,9 +205,10 @@ Adversarial, not confirmatory. The happy path will already work by now.
 - [ ] Cold-load the production URL on a phone
 - [ ] README: setup, plus a plain list of what's broken or unbuilt
 
-**Not a pass condition:** a prompt-cache hit. Caching is deferred entirely
-(ADR-005) — the corpus may be too small for it to apply, and it is not part of
-what's being assessed.
+**Not a re-litigation target:** prompt caching. Implemented and measured on the
+live path in Phase 3 (ADR-005, amended) — a cache hit was already confirmed
+across three separate process invocations. Phase 5 doesn't need to re-prove
+this; it's settled.
 
 **Exit:** an honest, written account of what works and what doesn't.
 
@@ -285,10 +286,12 @@ questioning.
   decision rather than a code one. *Planned:* a documented head-to-head on 5–10
   hard questions in `docs/evaluation.md` — until then this is reasoned, not
   measured, and should be described that way.
-- **Why caching is deferred:** stable-prefix ordering is free so it stays, but
-  caching itself is off the table — minimums vary by model, the corpus may not
-  qualify, and it earns no marks while carrying the risk of a confidently wrong
-  answer about a field name.
+- **Why caching is implemented:** Phase 2 showed the stable prompt was large
+  enough (~10.6k measured tokens) to make repeated-prefix cost material —
+  the original "may not qualify" deferral was stale by Phase 3. Caching was
+  implemented with the transport rather than assumed from documentation, then
+  verified on the live path: repeated requests demonstrated real cache reads,
+  confirmed across multiple process invocations (ADR-005, amended).
 - **How grounding is enforced:** the server validates model-returned `sourceIds`
   against the knowledge base, so a fabricated citation is caught rather than
   delivered. "Every answer is grounded" is a property the app checks, not a
