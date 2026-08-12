@@ -799,4 +799,143 @@ approximately **$0.04–0.05 of the $5 budget.**
 - Nothing committed yet — pending review
 
 ### Related commit
-`(pending)` — Phase 3 transport, structured-output fix, and verification
+`4a8b759` — implement OpenRouter transport with validation and cache verification
+
+---
+
+## 2026-08-11 — Phase 4: chat UI
+
+### Goal
+Build the chat interface against the completed, non-streamed `/api/chat`
+contract. The two properties this phase had to get right were carried over
+directly from earlier phases: never infer `disposition` from `sources`, and
+never let history sent to the API become a second channel for metadata the
+server was built to keep out of the model's context.
+
+### How
+`frontend-engineer` at its Phase 4 scope (`b1e7c9e`). Nine files: `Chat.tsx`
+(state and orchestration), `chat/api.ts` (the one function that calls the
+route, plus type guards), `chat/types.ts`, `chat/MessageItem.tsx`,
+`chat/SourceList.tsx`, `chat/SuggestedQuestions.tsx`, `chat/ThinkingBubble.tsx`,
+plus `app/page.tsx` (now renders `<Chat />`) and a metadata-only edit to
+`app/layout.tsx` (title/description — verified as the only change with
+`git diff`, nothing structural).
+
+**It went further than briefed.** Rather than stopping at structural/mock
+checks — its own definition's stated ceiling — it exercised the real,
+running route with `curl`: a grounded `answered` case, an `escalate` case
+with empty sources (pricing), an `escalate` case *with* `cadreai.com`-sourced
+`sources` (portal access — the exact trap case its brief was built around),
+a `redirect` case, four documented error cases, and a two-turn conversation
+using its own exact history shape. That's stronger evidence than the mock
+approach `api-engineer` used in Phase 3, but it spends real budget, so it's
+accounted for below rather than treated as free.
+
+### Independently verified, not taken on the report
+
+Given how much of this phase's correctness rides on two specific properties,
+I read the actual code rather than trusting the summary:
+
+- **`MessageItem.tsx`**: `DISPOSITION_META[message.disposition]` — a
+  `Record<Disposition, ...>` keyed on the literal three-value union imported
+  as a type from `lib/escalation`. `SourceList` renders unconditionally
+  underneath every disposition and internally just returns `null` when
+  empty — it never participates in which style applies. Confirmed by
+  reading, not by re-running the live check.
+- **`SourceList.tsx`**: `sourceKind === "cadreai.com"` → real
+  `<a href={source.source}>` using the server-provided string directly;
+  anything else → plain `<span>`, never a link. No client-side URL
+  construction anywhere in the file.
+- **`Chat.tsx`**: `turns` (the array sent as `history`) is built only from
+  `{ role: "user", content: userText }` and `{ role: "assistant", content:
+  data.answer }`, appended only after `sendChatMessage` returns `ok: true`.
+  A failed turn never enters it — the comment states this explicitly and the
+  code matches. No `sourceIds`, `disposition`, `requestId`, or UI copy
+  anywhere near the history array, in either the initial send or the retry
+  path.
+- **`api.ts`**: exactly two fallback-copy cases exist
+  (`NETWORK_ERROR_MESSAGE`, `MALFORMED_RESPONSE_MESSAGE`), gated precisely on
+  "`fetch` threw" and "body didn't parse or didn't match either documented
+  shape." Every other failure returns `body.error.message` unchanged — no
+  second code-to-copy table exists in the file.
+
+Reading the code rather than re-running the agent's live calls was the
+right verification here for two reasons: the logic is what generalizes (a
+live call proves the *response it happened to get* was handled right; the
+code proves *every* response of that shape will be), and it doesn't spend
+budget the live testing already spent proving the same thing from a
+different angle.
+
+**Own gate, independently:** `npm run typecheck`, `npm run lint`,
+`npm run build` — all clean, re-run rather than trusted.
+
+**Own structural check, independently, free (page-serving, not an API call):**
+started the dev server, fetched `/`, confirmed in the raw served HTML: a real
+`<form>`, an `<input>` with both `<label for>` (visually hidden) and
+`aria-label`, a `<button type="submit" disabled="">` — genuinely disabled in
+the initial render because the input starts empty, not merely claimed to be
+— and `role="log" aria-live="polite"` on the message region. Matches the
+report exactly.
+
+### The verification ceiling — same one Phase 3's agent didn't have, this one does, and I share it
+
+`frontend-engineer` has no browser tool and said so plainly rather than
+implying coverage it didn't have: visual layout, spacing, mobile viewport
+behaviour, whether the disabled state is visibly obvious mid-request, scroll
+behaviour, and the retry flow end-to-end are all **unverified**.
+
+Checked before writing that sentence, not assumed: searched this session's
+own available tooling for anything browser-capable before asking the user to
+close the gap. Nothing qualified — Figma's screenshot tool renders a Figma
+file/node, not a URL, and `WebFetch` fetches and summarizes static HTML
+through a proxy; neither can click a button, submit a form, toggle DevTools
+network conditions, or judge a 390×844 layout. The ceiling is real, not a
+formality.
+
+### Manual browser verification — 2026-08-11, by the user, `localhost:3000`
+
+Closes the gap above. Ten checks, all pass, no visual or interaction issues
+found:
+
+1. **Initial state** — header, suggested questions, input, and Send button
+2. **Answered** — "What does Cadre AI do?" → `Answered` state with sources
+3. **Escalation with sources** — "How do I access the Cadre portal?" →
+   visibly a handoff, despite carrying sources — the exact trap case
+4. **Pricing escalation** — "How much does Cadre charge?" → handoff state,
+   not rendered as an error, and no fabricated price surfaced
+5. **Redirect** — an unrelated question → visibly distinct from
+   answered/escalated
+6. **Multi-turn context** — a follow-up ("What about financial services?")
+   → context carried correctly
+7. **Source rendering** — `cadreai.com` sources open as real links in a new
+   tab; take-home-brief citations render as plain text, not fake links
+8. **Loading state** — Send and input disabled while a request is in
+   flight; thinking indicator visible
+9. **Mobile** — Chrome DevTools responsive mode, 390×844 — bubbles, input,
+   and sources do not overflow
+10. **Retry / offline** — DevTools Network set to Offline, message sent →
+    error state with "Try again" appeared; switched back online, clicked
+    "Try again" → succeeded
+
+Item 10 is the one no automated check in this project could reach — a real
+`fetch` failure, a real retry click, real network state. Closes the retry-flow
+gap left open in the Phase 4 code review above without any code change.
+
+### Cost
+
+No leftover telemetry log from the agent's session to read exact figures
+from (unlike Phase 3's `dev.log` approach). Estimated from what it described:
+6 real OpenRouter-backed calls (4 disposition checks + a 2-turn conversation);
+the 4 documented error-case checks cost nothing, since they fail validation
+before the transport is ever called. Given Phase 3 measured cache-read calls
+at $0.004–0.006 each against this warm prefix, a reasonable estimate is
+**roughly $0.02–0.04** for this phase — stated as an estimate, not measured,
+because that's what it actually is.
+
+### Outstanding
+- Total project spend remains comfortably under $0.15 of the $5 budget on
+  current estimates
+- Nothing else — the browser-verification gap is closed as of this entry
+
+### Related commit
+`(pending)` — build chat UI with disposition-aware rendering
