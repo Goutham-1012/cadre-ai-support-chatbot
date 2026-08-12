@@ -154,13 +154,19 @@ export default function Chat() {
   };
 
   return (
-    // Two containers on purpose. The outer one carries the surface colour edge
-    // to edge, so a wide desktop viewport shows the app's own background rather
-    // than the body's (which is near-black under prefers-color-scheme: dark —
-    // the cause of the black side margins). The inner one caps line length.
+    // The outer container carries the surface colour edge to edge, so a wide
+    // viewport shows the app's own background rather than the body's (which is
+    // near-black under prefers-color-scheme: dark — the original cause of the
+    // black side margins).
+    //
+    // The application itself is full-width: `max-w-none` means header,
+    // conversation, and composer all span the viewport, with padding that grows
+    // on larger screens instead of a hard width cap. Readability is handled
+    // where it belongs — on the individual message bubbles (`lg:max-w-2xl` in
+    // MessageItem), not by shrinking the whole application.
     <div className="flex h-dvh w-full justify-center bg-zinc-50">
-      <div className="flex h-full w-full max-w-5xl flex-col">
-        <header className="border-b border-zinc-200 bg-white px-4 py-3">
+      <div className="flex h-full w-full max-w-none flex-col">
+        <header className="border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 lg:px-8">
           <h1 className="text-base font-semibold text-zinc-900">Cadre AI Support</h1>
           <p className="text-xs text-zinc-500">
             Ask about Cadre&apos;s services, industries, or how to get started.
@@ -171,7 +177,7 @@ export default function Chat() {
           role="log"
           aria-live="polite"
           aria-label="Conversation with Cadre AI support"
-          className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
+          className="flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6 lg:px-8"
         >
           {messages.length === 0 && (
             <SuggestedQuestions onSelect={submitMessage} disabled={isSending} />
@@ -190,7 +196,7 @@ export default function Chat() {
 
         <form
           onSubmit={handleSubmit}
-          className="flex items-end gap-2 border-t border-zinc-200 bg-white px-4 py-3"
+          className="flex items-end gap-2 border-t border-zinc-200 bg-white px-4 py-3 sm:px-6 lg:px-8"
         >
           <label htmlFor={inputId} className="sr-only">
             Message Cadre AI support
