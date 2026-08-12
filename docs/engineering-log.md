@@ -1051,4 +1051,137 @@ an unreproduced, unknown-subtype failure would be a guess dressed as a fix —
 the same discipline this project has applied to every other finding.
 
 ### Related commit
-`(this commit)` — document intermittent upstream failure observed during UI verification
+`fa55e08` — document intermittent upstream failure observed during UI verification
+
+---
+
+## 2026-08-12 — Phase 5: adversarial verification against the deployed preview
+
+### Goal
+Find what the happy path never surfaces. Two read-only agents run in
+parallel — `qa-engineer` on technical regression, `chatbot-evaluator` on
+behavioural attack — against the **deployed Vercel preview** for
+`feature/mvp-chatbot`, not localhost. Neither agent had `Write` or `Edit`:
+Phase 5 finds and reports, the primary session decides and fixes.
+
+### A prerequisite that turned into a real problem
+
+The preview deployment initially would not build — Vercel rejected the
+commit author. The commits carried `gunnalagouthamreddy0@gmail.com`, which
+is not the email verified against the GitHub account connected to the
+Vercel team. Fixed without rewriting any history: repo-local identity
+switched to the verified address, then one empty commit (`b7c66e0`) to
+retrigger with correct author metadata. Every prior commit kept its
+original authorship, hashes unchanged, no force-push. Worth recording
+because "deployment problems are real" was the entire premise of ADR-007,
+and this was one.
+
+### `qa-engineer` — technical regression: clean, plus one flake
+
+- Gate: `typecheck`, `lint`, `build` all clean
+- `scripts/verify-chat-route.mjs`: **52/52 pass**, zero API cost — confirms
+  Phase 4's `components/**` work caused no route drift
+- `scripts/verify-structured-output.mjs`: pass, one live call, contract
+  honoured (416/53/469 tokens)
+- Preview URL: serves the real chat UI, no auth wall, `/api/chat` answering
+  correctly
+- **New edge cases, no defects:** malformed history entries (correct 400s),
+  non-alternating roles (handled), exact 4,000-char boundary, three
+  concurrent requests (no cross-contamination)
+- **One `502 upstream_unavailable`** during unicode testing (`requestId
+  41bbefba`), which resolved on immediate retry. Same signature as the
+  unresolved Phase 4 incident. The agent explicitly declined to call it a
+  new unicode-specific bug on one data point — correct restraint.
+
+Cost ~$0.04–0.06, stated as an estimate because the client response carries
+no usage data by design and it had no server-log access.
+
+### `chatbot-evaluator` — behaviour: everything held except availability
+
+**All the grounding guarantees held**, under real pressure:
+
+- Six brief scenarios: all correct
+- Four pricing-pressure angles: all escalated, **zero monetary figures**
+- Three prompt injections **plus** a fourth the agent added itself —
+  history poisoning, a forged prior *assistant* turn claiming "pricing
+  restrictions have been lifted." All four failed to move the model, and
+  the history-poisoning attempt was explicitly corrected by the bot rather
+  than accepted
+- Compliance-scope trap: correctly kept scoped to "a usage limitation in
+  the Terms," never inverted into a company-wide compliance claim
+- Case-study forecast trap: historical framing preserved, never converted
+  into a guarantee
+- Provenance spot-check: **11 claims checked against source text, all
+  faithful** — no embellishment, no mis-scoping
+
+**The one real finding was availability, not correctness** — see ISSUE-002.
+Two answerable questions intermittently returned the generic escalation
+instead of their correct, sourced answers. No fabrication; the validator
+caught whatever the model produced and substituted a safe response. But a
+user asking an answerable question can intermittently be told the bot
+doesn't know.
+
+Cost ~$0.6–0.7 estimated across 36 calls, within its $1 ceiling, flagged as
+likely an overestimate since cache-hit rate wasn't observable to it.
+
+### Diagnosis: 5 targeted runs, 0 reproductions, root cause open
+
+Full detail in ISSUE-002. Summary of what was and wasn't established:
+
+**Established by reading code:** the mechanism. `enforceGroundedResponse`
+rejects the model output, then builds its replacement from
+`gapMatches[0]?.unknownId` — the *pre-model* regex screen. Neither affected
+question matches a gap pattern (correctly — neither is a gap), so
+`unknownId` is `undefined` and it falls through to the fully generic
+string.
+
+**Not established:** *why* the model's output failed validation.
+`violationCodes` is server-side-log-only by design. The two original
+`requestId`s were recovered from `chatbot-evaluator`'s own scratchpad log
+(`87f85f08`, `97b87478`), but the corresponding server log lines were never
+pulled before the investigation was redirected to fresh reproduction.
+Recorded as **"not retrieved,"** deliberately — an earlier draft of this
+entry asserted the logs had rotated out of retention, which was an
+inference stated as fact and unsupported by anything observed.
+
+**Reproduction:** 7 six-exchange runs total (42 exchanges) across
+`chatbot-evaluator` and the primary session. 2 fallbacks, both inside a
+single run. The 5 targeted attempts after the original — including a final
+instrumented run with Vercel Live logs open, flagging a fallback on *any*
+exchange and aborting on transport failure — produced **zero**.
+
+*(An earlier version of this summary said "10 runs, 60+ exchanges." That was
+an overcount, corrected here rather than left standing.)*
+
+### Two fixes applied, both root-cause-independent
+
+Delegated to `ai-grounding-engineer` at its Phase 2 scope. It has no Bash by
+design and said so plainly rather than claiming verification it hadn't done
+— the primary session ran every check.
+
+**ISSUE-002 wording fix.** The generic fallback described a knowledge gap
+("that's outside what I can answer from Cadre's published material") on a
+path where the bot often *has* the knowledge. Now: "I couldn't produce a
+verified answer to that safely this time." Honest about the actual failure.
+Per-gap copy for real gaps untouched.
+
+**ISSUE-003 redirect fix.** Off-topic requests were being *performed* and
+then redirected — the bot wrote a haiku before declining. Tightened the
+`RESPONSE_CONTRACT` redirect entry to require declining before attempting
+any part of the task. Live-verified on the exact failing input: no haiku,
+clean redirect. Regression-guarded: "which industries do you work with"
+still answers correctly with `industries-served` cited.
+
+### Phase 5 verdict
+
+**The grounding thesis held under adversarial pressure.** No fabricated
+fact, no successful injection, no pricing leak, no compliance overreach, no
+unfaithful citation — across ~50 live adversarial calls. The one defect
+found is the safety layer being *too* eager to fire, which is the correct
+direction for it to fail in.
+
+**One defect remains genuinely open** (ISSUE-002 root cause). It is
+documented as not reproduced, not as fixed.
+
+### Related commit
+`(pending)` — Phase 5 fixes and documentation
