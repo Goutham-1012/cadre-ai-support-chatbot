@@ -9,6 +9,7 @@
  */
 import type { DisplayMessage, Disposition } from "./types";
 import { SourceList } from "./SourceList";
+import { linkifyAnswer } from "./linkify";
 
 const DISPOSITION_META: Record<
   Disposition,
@@ -37,6 +38,44 @@ interface MessageItemProps {
   readonly retryDisabled: boolean;
 }
 
+/**
+ * Render body text with allowlisted URLs as real anchors.
+ *
+ * Segments come from `linkifyAnswer`, which returns data rather than markup —
+ * nothing here uses `dangerouslySetInnerHTML`. Text segments are emitted
+ * verbatim, so the parent's `whitespace-pre-wrap` still preserves line breaks
+ * and spacing exactly as before.
+ */
+function LinkedText({
+  text,
+  sources,
+}: {
+  readonly text: string;
+  readonly sources?: readonly { readonly source: string }[];
+}) {
+  const segments = linkifyAnswer(text, sources);
+
+  return (
+    <>
+      {segments.map((segment, index) =>
+        segment.kind === "link" ? (
+          <a
+            key={index}
+            href={segment.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:opacity-80"
+          >
+            {segment.label}
+          </a>
+        ) : (
+          <span key={index}>{segment.value}</span>
+        ),
+      )}
+    </>
+  );
+}
+
 export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProps) {
   if (message.kind === "user") {
     return (
@@ -55,9 +94,12 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
           <span className="mb-1 inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800">
             Error
           </span>
-          {/* error.message rendered verbatim: no prefix, no rewrite, no second mapping. */}
+          {/* error.message rendered verbatim: no prefix, no rewrite, no second
+              mapping. Linkified only — the text itself is unchanged, and the
+              same cadreai.com allowlist applies, so the contact route the route
+              handler points at is clickable here too. */}
           <p className="whitespace-pre-wrap break-words text-sm text-red-900">
-            {message.message}
+            <LinkedText text={message.message} />
           </p>
           <button
             type="button"
@@ -85,7 +127,7 @@ export function MessageItem({ message, onRetry, retryDisabled }: MessageItemProp
           {meta.label}
         </span>
         <p className="whitespace-pre-wrap break-words text-sm text-zinc-900">
-          {message.answer}
+          <LinkedText text={message.answer} sources={message.sources} />
         </p>
         <SourceList sources={message.sources} />
       </div>
