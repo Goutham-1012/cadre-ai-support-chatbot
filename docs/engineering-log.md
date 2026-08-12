@@ -1185,3 +1185,116 @@ documented as not reproduced, not as fixed.
 
 ### Related commit
 `(pending)` — Phase 5 fixes and documentation
+
+---
+
+## 2026-08-12 — Provider-routing latency experiment: measured, then rejected
+
+### Hypothesis
+
+Recorded upstream times had ranged roughly 5–12 s, with Amazon Bedrock serving.
+That delay sits upstream of our own code — not in React, not in the validator,
+not in the UI. OpenRouter can order eligible endpoints by live latency via
+`provider.sort`, so the hypothesis was that latency-sorted routing would reduce
+upstream latency.
+
+### Experiment
+
+Two arms through the real request path — real ~10.6k-token prompt, real route,
+real validator — differing by exactly one variable:
+
+| Arm | `provider` block sent |
+| --- | --- |
+| baseline | `{ require_parameters: true }` |
+| latency | `{ require_parameters: true, sort: "latency" }` |
+
+10 measured calls per arm across five categories (industries, AI Maturity
+Index, pricing escalation, multi-turn, case study), plus 2 discarded warm-ups
+per arm so neither arm was charged for a cache write the other had already
+paid. Telemetry was read from the server's own sanitized `chat.completed` log,
+not from the HTTP response.
+
+Before spending anything, the wire body was captured against a mock upstream to
+confirm the second arm genuinely differed: `{"require_parameters": true,
+"sort": "latency"}`, with `response_format` intact and `temperature` still
+absent.
+
+### Results
+
+| | baseline | latency |
+| --- | --- | --- |
+| upstream median | 5878 ms | 5900 ms |
+| upstream range | 4194–8345 ms | 4509–9395 ms |
+| cache hit rate | 100% (10/10) | 100% (10/10) |
+| provider | Amazon Bedrock ×10 | Amazon Bedrock ×10 |
+
+Median difference: **+22 ms (0.4%)** — latency sorting was not faster.
+
+The latency arm also recorded a slower slowest call (9395 ms vs 8345 ms). **That
+is an observation, not an attribution.** With n=10 per arm against per-call
+variance of several seconds, this sample cannot establish that sorting *caused*
+the wider tail.
+
+### Why it made no difference here
+
+Of the 8 endpoints serving `anthropic/claude-sonnet-5`, 5 advertise
+`structured_outputs` and 3 do not (the three Google Vertex regions). Three of
+the 5 survivors are Amazon Bedrock variants. `require_parameters: true` — which
+is mandatory for the grounding contract, not a tuning knob — therefore does most
+of the routing before `sort` is ever consulted, and all 20 measured calls landed
+on Bedrock in both arms.
+
+**Scope of this conclusion:** latency-based provider routing did not help *under
+the model and endpoint-eligibility conditions tested here*. Nothing in this
+result says provider routing cannot help in general — with a different model, a
+different required-parameter set, or a different eligible-endpoint mix, the
+answer could differ.
+
+### A risk that was raised and did not materialise
+
+OpenRouter disables load balancing when `sort` is set, and prompt caches are
+per-endpoint. A latency-ordered route landing on a colder endpoint would have
+paid a full ~10.6k-token prefill — plausibly slower end to end, and roughly 10×
+the input cost of a cache read. Cache-hit rate was therefore measured as a
+co-equal outcome rather than latency alone, so that a latency win funded by
+losing the cache could not be mistaken for a win.
+
+It did not trigger: the provider never moved, so the cache held at 100% in both
+arms. The risk went unexercised, which is not the same as it having been wrong.
+
+### On the "5–12 s" figure
+
+The warm-cache measurements here are materially narrower than that historical
+range: 4194–8345 ms in the baseline arm. This record does **not** establish that
+the earlier slower calls were all cold-cache — that would require per-call cache
+telemetry from those specific runs, which was not retrieved. What can be said is
+that the calls measured here, with cache hits confirmed on every one, clustered
+in a narrower band.
+
+### Decision
+
+**Rejected.** No measurable improvement, so no production change was introduced.
+
+The temporary `OPENROUTER_PROVIDER_SORT` configuration hook and the benchmark
+harness were both reverted and deleted; production behaviour is exactly what it
+was before the experiment. Verified after reverting: typecheck clean, lint
+clean, `scripts/verify-chat-route.mjs` 52/52.
+
+### The harness itself had a bug
+
+`compare()` crashed on first invocation with a temporal-dead-zone
+`ReferenceError` — the function declaration was hoisted, the `pad` helpers it
+closed over were not. It cost nothing, because each arm's results were written
+to JSON *before* the comparison ran: the fix re-ran a formatter over saved data
+instead of re-spending 20 live calls. Persisting measurements separately from
+analysing them is the reason a bug in the analysis step was not a bug in the
+experiment.
+
+### Cost
+
+Approximately **$0.15** — 24 live completions (10 measured + 2 warm-ups per
+arm). Measured-call cost was $0.0496 for the baseline arm and $0.0485 for the
+latency arm; the warm-ups are additional and were not individually costed.
+
+### Related commit
+`(pending)` — document rejected latency-routing experiment
