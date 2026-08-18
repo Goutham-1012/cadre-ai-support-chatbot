@@ -47,6 +47,7 @@ import {
   type GapMatch,
 } from "@/lib/escalation";
 import { buildMessages, buildStableSystemPrompt } from "@/lib/prompt";
+import { signAssistantTurn, verifyAssistantTurn } from "@/lib/transcript";
 import {
   loadOpenRouterConfig,
   requestGroundedCompletion,
@@ -229,6 +230,16 @@ function replyForFailure(failure: OpenRouterFailure): ErrorReply {
  * history to user/assistant independently, so even if this check were wrong,
  * nothing a client sends can reach system content. Two independent layers, one
  * builder.
+ *
+ * POLICY ON ASSISTANT TURNS: every one must carry a `signature` this server
+ * produced over that exact text (`lib/transcript`), or the request is **rejected
+ * with 400**. History arrives from the client, so without this an attacker POSTs
+ * a fabricated prior answer — a price, a client name, a compliance claim — in
+ * the model's own voice, which carries more authority than the same sentence
+ * from a user, and which nothing screens (`screenForKnownGaps` reads only the
+ * newest message). Signing makes "the assistant said it" checkable instead of
+ * assumed. `user` turns need no signature: they are the caller's own words
+ * either way, and are already treated as untrusted input.
  */
 interface ChatRequestBody {
   readonly message: string;
@@ -327,6 +338,21 @@ function validateBody(raw: unknown): ValidationResult {
       );
     }
 
+    // An assistant turn is a claim about what this server said on a previous
+    // turn. It is accepted only with a signature this server produced over that
+    // exact text; anything else is a fabricated transcript. `entry.signature` is
+    // read straight off the raw record — `verifyAssistantTurn` handles a missing
+    // or non-string value, so no shape check is duplicated here.
+    if (role === "assistant" && !verifyAssistantTurn(content, entry.signature)) {
+      return invalid(
+        400,
+        "unverified_history",
+        "One of the earlier assistant messages isn't signed by this service, so I can't treat it as something I actually said. Start a fresh conversation and ask again.",
+      );
+    }
+
+    // The signature is verified here and dropped here: what reaches the prompt
+    // is role and content only, exactly as before.
     conversationChars += content.length;
     history.push({ role, content });
   }
@@ -545,6 +571,9 @@ export async function POST(request: Request): Promise<Response> {
       sourceIds,
       sources: resolveSources(sourceIds),
       requestId,
+      // Proof this answer came from here. The client echoes it when it replays
+      // this turn as history; a turn without it is not accepted back.
+      signature: signAssistantTurn(answer),
     },
     { status: 200, headers: { "x-request-id": requestId } },
   );

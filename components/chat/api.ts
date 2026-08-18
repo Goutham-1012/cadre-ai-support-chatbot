@@ -47,7 +47,10 @@ function isChatApiSuccess(value: unknown): value is ChatApiSuccess {
     value.sourceIds.every((id) => typeof id === "string") &&
     Array.isArray(value.sources) &&
     value.sources.every(isApiSource) &&
-    typeof value.requestId === "string"
+    typeof value.requestId === "string" &&
+    // Without it the next turn cannot replay this answer as history, so a body
+    // missing it is not the documented success shape.
+    typeof value.signature === "string"
   );
 }
 

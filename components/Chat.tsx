@@ -73,7 +73,9 @@ export default function Chat() {
         setTurns((prev) => [
           ...prev,
           { role: "user", content: userText },
-          { role: "assistant", content: data.answer },
+          // The signature travels with the turn: the route only accepts an
+          // assistant message back if it signed that exact text.
+          { role: "assistant", content: data.answer, signature: data.signature },
         ]);
       } else {
         setMessages((prev) => [
@@ -131,7 +133,7 @@ export default function Chat() {
           setTurns((prev) => [
             ...prev,
             { role: "user", content: retryText },
-            { role: "assistant", content: data.answer },
+            { role: "assistant", content: data.answer, signature: data.signature },
           ]);
         } else {
           setMessages((prev) =>

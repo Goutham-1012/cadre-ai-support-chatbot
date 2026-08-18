@@ -33,6 +33,11 @@ export interface ChatApiSuccess {
   readonly sourceIds: readonly string[];
   readonly sources: readonly ApiSource[];
   readonly requestId: string;
+  /**
+   * The route's HMAC over `answer`. Opaque here — this client never reads or
+   * checks it, it only hands it back so the server can recognise its own words.
+   */
+  readonly signature: string;
 }
 
 /** The exact shape of a failed `/api/chat` response body. */
@@ -43,12 +48,21 @@ export interface ChatApiErrorBody {
 
 /**
  * One entry of conversation history, in exactly the shape `/api/chat`
- * accepts. Never widen this — no `sourceIds`, no disposition, no requestId,
- * no UI copy. See `historyFromTurns` in `Chat.tsx` for how this is built.
+ * accepts. Never widen this beyond what the route reads — no `sourceIds`, no
+ * disposition, no requestId, no UI copy.
  */
 export interface HistoryTurn {
   readonly role: "user" | "assistant";
   readonly content: string;
+  /**
+   * Required on `assistant` turns, absent on `user` ones: the signature the
+   * route returned with this answer. Replaying an assistant turn without it is
+   * rejected with 400 `unverified_history`, because the server cannot tell a
+   * fabricated prior answer from a real one any other way. Optional in the type
+   * because one interface covers both roles; `role` decides whether it is
+   * needed.
+   */
+  readonly signature?: string;
 }
 
 /** One bubble in the on-screen conversation. */
